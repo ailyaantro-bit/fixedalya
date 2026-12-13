@@ -480,7 +480,8 @@ function tick() {
 function updateBuffer({ studio, state, duration, left, intro }) {
   const buf = player.buffer();
   const remaining = duration ? Math.max(0, duration - player.time()) : Infinity;
-  const need = Math.min(PRELOAD_READY, remaining);
+  // Mode bawaan browser (server film tanpa CORS) hanya menyimpan ±20 dtk, jadi target diturunkan agar overlay tidak macet
+  const need = Math.min(buf.native ? 15 : PRELOAD_READY, remaining);
   const percent = need > 0 ? Math.min(100, (buf.ahead / need) * 100) : 100;
   if (!room.preloaded && (percent >= 100 || state === 'playing')) room.preloaded = true;
 
@@ -494,6 +495,7 @@ function updateBuffer({ studio, state, duration, left, intro }) {
     const parts = [`⬇ Termuat ${formatSpan(buf.ahead)} ke depan`];
     if (buf.known && buf.bytes) parts.push(`${formatBytes(buf.bytes)} terunduh`);
     if (duration) parts.push(`${Math.min(100, Math.round((buf.end / duration) * 100))}% film`);
+    if (buf.native) parts.push('mode dasar: server film belum mengizinkan CORS');
     info.textContent = parts.join(' • ');
     info.hidden = false;
   }
