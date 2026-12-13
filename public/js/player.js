@@ -73,8 +73,17 @@ function createFileBackend(url, mount, notify) {
   let nativeHls = false;
 
   video.addEventListener('loadedmetadata', notify);
-  video.addEventListener('error', () => { if (!hls) failed = true; });
+  video.addEventListener('error', () => { if (!hls && video.src) failed = true; });
   mount.append(video);
+
+  // HLS bawaan browser tidak butuh CORS, jadi dipakai bila hls.js diblokir (server film tanpa header CORS)
+  const startNative = () => {
+    if (destroyed || nativeHls) return;
+    hls?.destroy();
+    hls = null;
+    nativeHls = true;
+    video.src = url;
+  };
 
   if (isHlsUrl(url)) {
     loadHls().then(Hls => {
@@ -90,25 +99,24 @@ function createFileBackend(url, mount, notify) {
         startFragPrefetch: true,
         enableWorker: true,
         fragLoadingMaxRetry: 6,
-        manifestLoadingMaxRetry: 4
+        manifestLoadingMaxRetry: 1,
+        levelLoadingMaxRetry: 1,
+        manifestLoadingRetryDelay: 500
       });
       hls.on(Hls.Events.FRAG_LOADED, (_event, data) => {
         loadedBytes += data?.frag?.stats?.total || data?.payload?.byteLength || 0;
       });
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (!data.fatal) return;
+        // Belum ada satu pun potongan terunduh: kemungkinan besar diblokir CORS -> pakai pemutar bawaan browser
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !loadedBytes && video.canPlayType('application/vnd.apple.mpegurl')) return startNative();
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
         else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
         else failed = true;
       });
       hls.loadSource(url);
       hls.attachMedia(video);
-    }).catch(() => {
-      // Cadangan: HLS bawaan browser (Safari, iOS, sebagian Chrome Android)
-      if (destroyed) return;
-      nativeHls = true;
-      video.src = url;
-    });
+    }).catch(startNative); // hls.js gagal dimuat / MSE tidak ada: HLS bawaan (Safari, iOS, Chrome terbaru)
   } else {
     video.src = url;
     // Ukuran file untuk menaksir jumlah MB yang sudah terunduh (hanya bila server mengizinkan CORS)
