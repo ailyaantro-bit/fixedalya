@@ -101,9 +101,18 @@
   <!-- ============ BERANDA: KATALOG FILM & ROOM MUSIK ============ -->
   <div id="catalogView" hidden>
     <main>
-      <div class="home-tabs" role="tablist" aria-label="Jenis tayangan">
-        <button type="button" class="active" role="tab" data-home-tab="film" aria-selected="true">🎬 Film</button>
-        <button type="button" role="tab" data-home-tab="music" aria-selected="false">🎵 Musik</button>
+      <div class="home-switch">
+        <div class="home-tabs" role="tablist" aria-label="Jenis tayangan" data-active="film">
+          <span class="home-tab-thumb" aria-hidden="true"></span>
+          <button type="button" class="active" role="tab" data-home-tab="film" aria-selected="true">
+            <span class="ht-icon" aria-hidden="true">🎬</span>
+            <span class="ht-text"><b>Film</b><small>Nonton bareng</small></span>
+          </button>
+          <button type="button" role="tab" data-home-tab="music" aria-selected="false">
+            <span class="ht-icon" aria-hidden="true">🎧</span>
+            <span class="ht-text"><b>Musik</b><small>Dengar bareng</small></span>
+          </button>
+        </div>
       </div>
 
       <div id="filmSection">

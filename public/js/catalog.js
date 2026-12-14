@@ -78,6 +78,7 @@ export function applySearch(query) {
 /** Beralih antara tab Film dan Musik di beranda. */
 export function setHomeTab(tab) {
   homeTab = tab === 'music' ? 'music' : 'film';
+  document.querySelector('.home-tabs').dataset.active = homeTab;
   document.querySelectorAll('[data-home-tab]').forEach(b => {
     const on = b.dataset.homeTab === homeTab;
     b.classList.toggle('active', on);
