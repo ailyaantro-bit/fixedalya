@@ -1,0 +1,151 @@
+/* ===== Room musik, playlist, pop up, footer, persetujuan ===== */
+
+/* ----- Tab beranda Film / Musik ----- */
+.home-tabs { display: flex; gap: 8px; width: fit-content; margin: 18px 4vw 0; padding: 4px; background: var(--input); border: 1px solid var(--line); border-radius: 99px; }
+.home-tabs button { padding: 9px 22px; border: 0; border-radius: 99px; background: none; color: var(--muted); font-weight: 700; font-size: 14px; }
+.home-tabs button.active { background: var(--red); color: #fff; }
+.music-hero { margin: 18px 4vw 6px; padding: 34px clamp(18px, 4vw, 40px); border-radius: 18px; border: 1px solid var(--line);
+  background: radial-gradient(120% 140% at 0% 0%, rgba(229, 9, 20, .35), transparent 55%), linear-gradient(135deg, #1b1220, #0f1822); }
+.music-hero h1 { font-family: var(--display); font-size: clamp(36px, 6vw, 58px); letter-spacing: 1px; }
+.music-hero p { color: #c9ccd6; max-width: 560px; }
+.playlist-card .poster { aspect-ratio: 1; }
+.playlist-preview { margin: 10px 0 12px 18px; display: grid; gap: 4px; font-size: 14px; color: #d0d3dc; }
+.playlist-preview span { color: var(--muted); }
+
+/* ----- Sampul album di pemutar ----- */
+.music-cover { position: absolute; inset: 0; z-index: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px;
+  background: radial-gradient(90% 90% at 50% 20%, #2a1a33, #0b0b0f 75%); text-align: center; }
+.music-art { position: relative; width: min(34%, 30vh, 220px); min-width: 96px; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: linear-gradient(135deg, #e50914, #6d28d9);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .6); display: grid; place-items: center; font-size: 56px; }
+.music-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.music-meta { display: grid; gap: 2px; max-width: 90%; }
+.music-meta strong { font-size: clamp(15px, 2.4vw, 22px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-meta span { color: #d0d3dc; font-size: clamp(12px, 1.8vw, 15px); }
+.music-meta small { color: var(--muted); }
+.eq { display: flex; align-items: flex-end; gap: 4px; height: 22px; }
+.eq i { width: 5px; height: 100%; border-radius: 2px; background: var(--red); transform-origin: bottom; animation: eq 1s ease-in-out infinite; }
+.eq i:nth-child(2) { animation-delay: -.3s; } .eq i:nth-child(3) { animation-delay: -.6s; } .eq i:nth-child(4) { animation-delay: -.15s; } .eq i:nth-child(5) { animation-delay: -.45s; }
+@keyframes eq { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) { .eq i { animation: none; transform: scaleY(.6); } }
+
+/* ----- Komentar & pemberitahuan di atas video ----- */
+.fx-comments { position: absolute; left: 10px; bottom: 14%; display: flex; flex-direction: column; gap: 6px; max-width: min(62%, 420px); }
+.fx-comment { display: flex; gap: 8px; align-items: flex-start; padding: 6px 12px 6px 8px; border-radius: 16px; background: rgba(0, 0, 0, .66); backdrop-filter: blur(4px);
+  font-size: 13px; line-height: 1.35; animation: comment-in 7s ease forwards; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }
+.fx-avatar { font-size: 18px; line-height: 1.2; }
+.fx-comment-body { display: grid; min-width: 0; }
+.fx-comment-body strong { font-size: 12px; color: #ffd166; }
+.fx-comment-body span { overflow-wrap: anywhere; }
+@keyframes comment-in { 0% { opacity: 0; transform: translateY(14px) scale(.96); } 6% { opacity: 1; transform: none; } 88% { opacity: 1; } 100% { opacity: 0; transform: translateY(-8px); } }
+.fx-notices { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; width: max-content; max-width: 92%; }
+.fx-notice { padding: 8px 16px; border-radius: 99px; font-size: 13px; font-weight: 700; background: rgba(20, 21, 27, .92); border: 1px solid var(--line);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .5); animation: notice-in 4.2s ease forwards; }
+.fx-notice.join { border-color: rgba(52, 211, 153, .6); }
+.fx-notice.leave { border-color: rgba(156, 160, 173, .6); color: #d0d3dc; }
+.fx-notice.buffer { border-color: rgba(251, 191, 36, .7); color: #fde68a; }
+@keyframes notice-in { 0% { opacity: 0; transform: translateY(-10px); } 8% { opacity: 1; transform: none; } 88% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ----- Daftar lagu & panel playlist ----- */
+.playlist-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 12px; overscroll-behavior: contain; }
+.playlist-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.playlist-head small { color: var(--muted); }
+.playlist-tools { display: flex; gap: 6px; margin-left: auto; }
+.playlist-section h4 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.track-list { list-style: none; display: grid; gap: 6px; }
+.track-row { display: grid; grid-template-columns: 22px 46px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; background: var(--surface-2); border: 1px solid transparent; }
+.track-row.current { border-color: var(--red); background: rgba(229, 9, 20, .12); }
+.track-row.done { opacity: .7; }
+.track-no { text-align: center; color: var(--muted); font-size: 12px; font-weight: 700; }
+.track-row.current .track-no { color: var(--red); font-size: 15px; }
+.track-thumb { width: 46px; height: 46px; aspect-ratio: 1; border-radius: 8px; }
+.track-thumb .poster-title { display: none; }
+.track-info { display: grid; gap: 1px; min-width: 0; }
+.track-info strong, .track-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track-info span, .track-info small { color: var(--muted); font-size: 12px; }
+.track-status { color: #d0d3dc !important; }
+.track-row.current .track-status { color: var(--red) !important; font-weight: 700; }
+.track-progress { height: 4px; margin-top: 4px; border-radius: 99px; background: #343846; overflow: hidden; }
+.track-progress i { display: block; height: 100%; width: 0; background: var(--red); transition: width .5s linear; }
+.track-row.done .track-progress i { background: #7b7f90; }
+.track-time { font-variant-numeric: tabular-nums; }
+.track-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; max-width: 128px; }
+.icon-btn { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line); background: var(--input); color: var(--text); font-size: 13px; }
+.icon-btn:hover:not(:disabled) { border-color: #5a5f73; }
+.icon-btn:disabled { opacity: .35; }
+.icon-btn.danger { color: #fca5a5; }
+.track-editor { display: grid; gap: 12px; }
+.track-editor.busy { opacity: .6; pointer-events: none; }
+.track-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.track-toolbar strong { margin-right: auto; }
+.dialog-wide { width: min(720px, 94vw); max-width: 94vw; }
+.dialog-wide .track-list { max-height: 52vh; overflow-y: auto; }
+.dialog-wide .dialog-actions { align-items: center; }
+.dialog-wide .dialog-actions small { margin-right: auto; }
+.intro-checks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.intro-actions { display: flex; gap: 8px; }
+
+/* ----- Pop up alert / konfirmasi ----- */
+.dialog-alert { width: min(420px, 92vw); }
+.alert-box { display: flex; gap: 14px; align-items: flex-start; }
+.alert-icon { flex: none; width: 44px; height: 44px; display: grid; place-items: center; font-size: 22px; border-radius: 12px; background: var(--surface-2); }
+.alert-box.error .alert-icon, .alert-box.warning .alert-icon { background: rgba(251, 191, 36, .16); }
+.alert-box.question .alert-icon { background: rgba(229, 9, 20, .16); }
+.alert-content { min-width: 0; flex: 1; }
+.alert-content h3 { margin-bottom: 6px; }
+.alert-content p { color: #c9ccd6; font-size: 14px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.btn-danger-solid { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+.btn-danger-solid:hover { background: #dc2626; }
+
+/* ----- Persetujuan pertama kali ----- */
+.dialog-consent { width: min(520px, 94vw); border-color: rgba(229, 9, 20, .5); background: linear-gradient(180deg, #1a1118, var(--surface) 38%); }
+.dialog-consent::backdrop { background: rgba(0, 0, 0, .88); }
+.consent-badge { font-size: 38px; margin-bottom: 4px; }
+.consent-lead { font-size: 15px; color: #e6e7ec; }
+.consent-list { list-style: none; display: grid; gap: 10px; margin: 0 0 14px; }
+.consent-list li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: #c9ccd6; }
+.consent-list li > span:first-child, .consent-list li { line-height: 1.45; }
+.consent-small { font-size: 12px; color: var(--muted); }
+.consent-small a, .auth-legal a, .footer-links a { color: #93c5fd; }
+
+/* ----- Footer & legal ----- */
+.auth-legal { margin-top: 14px; font-size: 12px; color: var(--muted); text-align: center; }
+.site-footer { margin-top: 48px; border-top: 1px solid var(--line); background: #0d0d12; }
+.footer-inner { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 28px; padding: 32px 4vw 20px; }
+.footer-brand p { margin-top: 8px; color: var(--muted); font-size: 13px; max-width: 420px; }
+.footer-links { display: grid; gap: 8px; align-content: start; }
+.footer-links h4 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.footer-links a { font-size: 14px; text-decoration: none; }
+.footer-links a:hover { text-decoration: underline; }
+.footer-bottom { padding: 14px 4vw calc(18px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; text-align: center; }
+.tabs-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
+/* ----- Panel samping: 3 tab ----- */
+.tabs-flat { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
+
+@media (max-width: 960px) {
+  .tabs-5 { grid-template-columns: 1fr 1fr; }
+  .home-tabs { margin-inline: 14px; }
+  .music-hero { margin-inline: 14px; padding: 24px 18px; }
+  .footer-inner { grid-template-columns: 1fr 1fr; padding-top: 24px; }
+  .footer-brand { grid-column: 1 / -1; }
+  .track-row { grid-template-columns: 18px 40px minmax(0, 1fr); }
+  .track-actions { grid-column: 1 / -1; max-width: none; justify-content: flex-start; }
+  .track-thumb { width: 40px; height: 40px; }
+  .fx-comments { bottom: 10%; max-width: 72%; }
+  .fx-comment { font-size: 12px; }
+  .kb-open .fx-comments { bottom: 4px; }
+  .dialog-wide .dialog-actions { flex-wrap: wrap; }
+  .dialog-consent { padding: 20px; }
+}
+
+/* ----- Perbaikan layar kecil ----- */
+.dialog-consent { max-width: calc(100vw - 24px); overflow-x: hidden; }
+.dialog-consent .dialog-actions { flex-wrap: wrap; }
+.dialog-consent .dialog-actions .btn { flex: 1 1 160px; }
+@media (max-width: 960px) {
+  .music-cover { flex-direction: row; gap: 16px; text-align: left; padding: 12px 16px; justify-content: center; }
+  .music-art { width: min(34%, 120px); min-width: 72px; font-size: 38px; flex: none; }
+  .music-meta { max-width: 52%; }
+  .music-meta strong { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .music-cover .eq { display: none; }
+}

@@ -46,9 +46,11 @@ export function initChat() {
   });
 }
 
-function switchTab(name) {
+/** Pindah tab panel samping: 'chat' | 'playlist' | 'timeline'. */
+export function switchTab(name) {
   document.querySelectorAll('[data-side-tab]').forEach(t => t.classList.toggle('active', t.dataset.sideTab === name));
   $('paneChat').hidden = name !== 'chat';
+  $('panePlaylist').hidden = name !== 'playlist';
   $('paneTimeline').hidden = name !== 'timeline';
   if (name === 'chat') {
     setUnread(0);
@@ -113,6 +115,38 @@ async function send(type, message) {
   }
 }
 
+/** Wadah efek di atas video (komentar, pemberitahuan); dibuat saat pertama dipakai. */
+function fxBox(className) {
+  let box = $('fxLayer').querySelector(`.${className}`);
+  if (!box) {
+    box = el('div', { class: className });
+    $('fxLayer').append(box);
+  }
+  return box;
+}
+
+/** Pop up pemberitahuan di atas video (penonton masuk/keluar, buffering), terlihat juga saat layar penuh. */
+export function stageNotice(text, kind = 'info') {
+  const box = fxBox('fx-notices');
+  while (box.children.length >= 3) box.firstChild.remove();
+  const node = el('div', { class: `fx-notice ${kind}`, role: 'status', text });
+  box.append(node);
+  setTimeout(() => node.remove(), 4200);
+}
+
+/** Komentar chat muncul di atas video seperti stiker, lalu menghilang sendiri. */
+function popComment(chat) {
+  const box = fxBox('fx-comments');
+  while (box.children.length >= 4) box.firstChild.remove();
+  const node = el('div', { class: 'fx-comment' },
+    el('span', { class: 'fx-avatar', text: chat.avatar }),
+    el('div', { class: 'fx-comment-body' },
+      el('strong', { text: chat.sender }),
+      el('span', { text: chat.message })));
+  box.append(node);
+  setTimeout(() => node.remove(), 7000);
+}
+
 function floatEmoji(emoji) {
   const node = el('div', { class: 'fx-emoji', text: emoji, style: `left:${10 + Math.random() * 80}%` });
   $('fxLayer').append(node);
@@ -161,6 +195,7 @@ export function receiveChats(chats) {
       if (sticker && !firstBatch) popSticker(sticker, chat.sender);
     } else {
       body = el('div', { text: chat.message });
+      if (!firstBatch) popComment(chat);
     }
 
     list.append(el('div', { class: 'chat-msg' },

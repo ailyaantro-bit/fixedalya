@@ -2,7 +2,7 @@
 import { createManager } from './manager.js';
 import { poster } from './catalog.js';
 
-const HERO_MAX = 3;
+const HERO_MAX = 5;
 const VIDEO_HINT = 'Link http(s) langsung ke file video, atau link YouTube.';
 const ASSET_HINT = 'Link https atau path assets/… milik website ini.';
 

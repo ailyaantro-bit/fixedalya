@@ -41,7 +41,7 @@ function memberRow(room, member) {
     class: `btn btn-sm${member.kicked ? '' : ' btn-danger'}`, type: 'button',
     text: member.kicked ? 'Izinkan lagi' : 'Keluarkan',
     onclick: async () => {
-      if (!member.kicked && !confirmAction(`Keluarkan ${member.name} dari room "${room.room_name}"?`)) return;
+      if (!member.kicked && !await confirmAction(`Keluarkan ${member.name} dari room "${room.room_name}"?`)) return;
       await run('set_member_kicked', { room_code: room.room_code, user_id: member.user_id, kicked: !member.kicked },
         member.kicked ? `${member.name} boleh bergabung lagi.` : `${member.name} dikeluarkan.`);
     }
@@ -83,7 +83,7 @@ function roomCard(room) {
       el('div', { class: 'manage-actions' },
         toggleSwitch(active, 'Aktif', async input => {
           input.disabled = true;
-          if (active && !confirmAction(`Nonaktifkan "${room.room_name}"? Semua penonton akan keluar dari room.`)) {
+          if (active && !await confirmAction(`Nonaktifkan "${room.room_name}"? Semua penonton akan keluar dari room.`, { title: 'Nonaktifkan room?', confirmLabel: 'Nonaktifkan' })) {
             input.checked = true;
             input.disabled = false;
             return;
@@ -105,7 +105,7 @@ function roomCard(room) {
       el('button', { class: 'btn btn-sm btn-danger', type: 'button', text: 'Hapus',
         onclick: async () => {
           const warning = active ? ' Room masih aktif: semua penonton akan langsung keluar.' : '';
-          if (!confirmAction(`Hapus room "${room.room_name}" beserta daftar anggota dan seluruh percakapannya secara permanen?${warning}`)) return;
+          if (!await confirmAction(`Hapus room "${room.room_name}" beserta daftar anggota dan seluruh percakapannya secara permanen?${warning}`, { title: 'Hapus room?', confirmLabel: 'Hapus' })) return;
           await run('delete_room', { room_code: room.room_code }, 'Room dihapus.');
         } })),
     members);

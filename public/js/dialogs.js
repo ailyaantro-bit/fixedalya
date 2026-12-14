@@ -91,9 +91,8 @@ export function openFormDialog({ title, intro = '', fields, values = {}, submitL
   if (first !== -1) controls[fields[first].name].focus();
 }
 
-export function confirmAction(message) {
-  return window.confirm(message);
-}
+// Konfirmasi memakai pop up NobarStudio (bukan window.confirm). Panggil dengan await.
+export { alertDialog, confirmAction, copyDialog } from './modal.js';
 
 export const toggleSwitch = (checked, label, onChange) => {
   const input = el('input', { type: 'checkbox' });

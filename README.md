@@ -7,6 +7,7 @@ Nonton bareng dengan satu timeline. Host mengendalikan film, penonton masuk deng
 public/            file yang diterima browser
   index.html
   sw.js            cache potongan film (service worker)
+  pages/           About, Privasi, Syarat, Disclaimer, DMCA, Kontak
   css/             base, auth, catalog, studio
   js/              main, api, route, auth, catalog, studio, player, subtitles, timeline, members, chat,
                    profile, viewport, dashboard (+ dash-rooms, dash-catalog, dash-stickers, dash-intros, manager, dialogs), utils
@@ -70,10 +71,10 @@ Menu > **Dashboard Host**, dengan empat tab:
 - **Intro**: lihat bagian berikut.
 
 ## Slider banner beranda
-Banner utama di beranda adalah slider otomatis (geser jari / panah / titik) berisi **maksimal 3 film**.
+Banner utama di beranda adalah slider otomatis (geser jari / panah / titik) berisi **maksimal 5 film**.
 Host memilihnya di Dashboard Host > Katalog Film > Edit > centang **Tampilkan di slider banner**.
-Bila lebih dari 3 film dicentang, hanya 3 pertama yang tampil, dan dashboard menolak centang ke-4.
-Jika tidak ada yang dicentang, slider menampilkan film pertama. (Perbarui `gas/kode.gs` agar batas 3 juga dijaga di server.)
+Bila lebih dari 5 film dicentang, hanya 5 pertama yang tampil, dan dashboard menolak centang ke-6.
+Jika tidak ada yang dicentang, slider menampilkan film pertama. (Perbarui `gas/kode.gs` agar batas 5 juga dijaga di server.)
 
 ## Pemuatan film di muka (anti-buffering)
 - Sebelum film mulai, pemutar memuat sumber film lebih dulu dan menampilkan **progres** (persen, menit film yang sudah
@@ -85,6 +86,26 @@ Jika tidak ada yang dicentang, slider menampilkan film pertama. (Perbarui `gas/k
 - `sw.js` (service worker) menyimpan potongan HLS di cache browser, sehingga refresh, seek, dan tonton ulang tidak
   mengunduh ulang. Hanya aktif di HTTPS atau localhost.
 - Ukuran data (MB) untuk MP4 biasa hanya tampil bila server video mengizinkan CORS; menit yang termuat selalu tampil.
+
+## Room Musik & Playlist
+- **Beranda** punya dua tab: **🎬 Film** (slider, room film, katalog) dan **🎵 Musik** (room musik aktif + playlist). Tab tersimpan di URL (`?home=music`).
+- **Dashboard Host › 🎵 Playlist Musik**: buat playlist (nama, deskripsi, poster), lalu **Kelola lagu**: tambah (satu per satu atau tempel banyak link sekaligus), edit judul/artis/album,
+  ganti link MP3 dan **cover album dengan link gambar mana pun**, ubah urutan (▲▼), dan hapus. Link boleh YouTube atau file MP3/M4A/MP4 langsung
+  (judul & cover YouTube diisi otomatis lewat oEmbed). Maksimal 40 lagu per playlist dan 30 playlist per host.
+- **Buat Room Musik**: tombol "+ Buat Room" › Jenis room › Room Musik, atau dari kartu playlist. Lagu audio tampil dengan sampul album; lagu YouTube/MP4 tampil sebagai video.
+- **Saat room berjalan** host bisa menambah, menghapus, mengedit, dan mengurutkan lagu di tab **🎵 Playlist** tanpa memutus lagu yang sedang diputar, memilih lagu (▶), lanjut/kembali (⏮ ⏭), dan mengulang playlist (🔁). Lagu selesai → otomatis lanjut ke berikutnya (dijalankan oleh browser host, jadi tab host harus tetap terbuka).
+- **Penonton** melihat tab Playlist (hanya-baca): lagu **sebelumnya**, **sedang diputar** (dengan progres), dan **berikutnya**. Link sumber tidak dikirim ke penonton.
+- Intro: selain 3 intro bawaan, host bisa membuat sampai **12 intro kustom** (Dashboard › Intro) dan membatasinya untuk room film, room musik, atau keduanya.
+
+## Pop up & pemberitahuan
+- Semua konfirmasi (`confirm`) dan salin-teks (`prompt`) memakai pop up NobarStudio (`js/modal.js`), bukan dialog bawaan browser. Gunakan `await confirmAction(...)`.
+- Di atas video: **komentar chat** muncul seperti stiker, dan pop up **masuk / keluar / buffering** penonton (juga untuk buffering sendiri). Tetap terlihat saat layar penuh.
+- **Persetujuan pertama kali** (`#consentDialog`, disimpan di localStorage `nobar_consent_v1`) menjelaskan bahwa NobarStudio bukan situs streaming ilegal dan sumber video berasal dari pihak ketiga.
+- **Footer** + halaman `public/pages/`: Tentang, Kontak, Privasi, Syarat, Disclaimer, Hak Cipta (DMCA). **Ganti `kontak@domain-anda.com`** di `contact.html`, `privacy.html`, dan `dmca.html` dengan email Anda; tinjau isinya sebelum dipublikasikan.
+
+## YouTube: teks (CC) bawaan
+Teks bawaan YouTube kini dimatikan paksa (`cc_load_policy=0` + `unloadModule('captions')`). Tombol **CC YouTube** di bar kontrol menyalakannya bila penonton mau (preferensi per perangkat).
+Subtitle `.srt/.vtt` milik host (tombol CC biasa) tidak terpengaruh.
 
 ## Intro saat film dimulai
 Di tab **Intro** (Dashboard) atur tiga intro milik akun Anda:

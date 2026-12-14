@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
-  <title>NobarStudio — Nonton Bareng Satu Timeline</title>
+  <title>NobarStudio — Nonton & Dengar Bareng Satu Timeline</title>
+  <meta name="description" content="NobarStudio: platform nonton dan dengar musik bareng dengan satu timeline. Bukan situs streaming; semua sumber video berasal dari pihak ketiga.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -12,6 +13,7 @@
   <link rel="stylesheet" href="css/catalog.css">
   <link rel="stylesheet" href="css/studio.css">
   <link rel="stylesheet" href="css/dashboard.css">
+  <link rel="stylesheet" href="css/music.css">
 </head>
 <body>
 
@@ -66,13 +68,15 @@
         </details>
         <button class="btn btn-primary btn-block">Daftar &amp; Masuk</button>
       </form>
+      <p class="auth-legal">Dengan masuk, kamu menyetujui <a href="pages/terms.html" target="_blank" rel="noopener">Syarat &amp; Ketentuan</a> dan
+        <a href="pages/privacy.html" target="_blank" rel="noopener">Kebijakan Privasi</a>.</p>
     </div>
   </section>
 
   <!-- ============ NAVBAR (katalog, profil, dashboard) ============ -->
   <header id="appNav" class="nav" hidden>
     <a class="brand" href="./" data-nav="catalog">NOBAR<span>STUDIO</span></a>
-    <input id="searchInput" class="input nav-search" type="search" placeholder="Cari judul atau genre…" aria-label="Cari film">
+    <input id="searchInput" class="input nav-search" type="search" placeholder="Cari judul atau genre…" aria-label="Cari film atau playlist">
     <div class="nav-actions">
       <button id="btnOpenJoin" class="btn btn-primary" type="button">Masukkan Kode</button>
       <button id="btnOpenCreate" class="btn" type="button" hidden>+ Buat Room</button>
@@ -84,7 +88,7 @@
           <span aria-hidden="true">▾</span>
         </button>
         <div id="userMenuList" class="menu-list" role="menu" hidden>
-          <button type="button" role="menuitem" data-nav="catalog">🎬 Katalog</button>
+          <button type="button" role="menuitem" data-nav="catalog">🏠 Beranda</button>
           <button type="button" role="menuitem" data-nav="profile">👤 Profil Saya</button>
           <button type="button" role="menuitem" data-nav="dashboard" data-host-only>🛠 Dashboard Host</button>
           <hr>
@@ -94,20 +98,44 @@
     </div>
   </header>
 
-  <!-- ============ KATALOG ============ -->
+  <!-- ============ BERANDA: KATALOG FILM & ROOM MUSIK ============ -->
   <div id="catalogView" hidden>
     <main>
-      <section id="hero" class="hero" aria-roledescription="carousel" aria-label="Film pilihan" hidden></section>
+      <div class="home-tabs" role="tablist" aria-label="Jenis tayangan">
+        <button type="button" class="active" role="tab" data-home-tab="film" aria-selected="true">🎬 Film</button>
+        <button type="button" role="tab" data-home-tab="music" aria-selected="false">🎵 Musik</button>
+      </div>
 
-      <section id="roomsSection" class="shelf">
-        <div class="shelf-head">
-          <h2>Room Tersedia</h2>
-          <button id="btnRefresh" class="btn btn-sm" type="button">↻ Segarkan</button>
-        </div>
-        <div id="roomsList" class="rooms"></div>
-      </section>
+      <div id="filmSection">
+        <section id="hero" class="hero" aria-roledescription="carousel" aria-label="Film pilihan" hidden></section>
 
-      <div id="shelves"></div>
+        <section id="roomsSection" class="shelf">
+          <div class="shelf-head">
+            <h2>Room Film Tersedia</h2>
+            <button id="btnRefresh" class="btn btn-sm" type="button">↻ Segarkan</button>
+          </div>
+          <div id="roomsList" class="rooms"></div>
+        </section>
+
+        <div id="shelves"></div>
+      </div>
+
+      <div id="musicSection" hidden>
+        <section class="music-hero">
+          <h1>Room Musik</h1>
+          <p>Dengarkan playlist bareng-bareng. Semua pendengar memutar lagu yang sama di detik yang sama.</p>
+        </section>
+
+        <section id="musicRoomsSection" class="shelf">
+          <div class="shelf-head">
+            <h2>Room Musik Tersedia</h2>
+            <button id="btnRefreshMusic" class="btn btn-sm" type="button">↻ Segarkan</button>
+          </div>
+          <div id="musicRoomsList" class="rooms"></div>
+        </section>
+
+        <div id="playlistShelves"></div>
+      </div>
     </main>
   </div>
 
@@ -153,9 +181,10 @@
   <main id="dashboardView" class="page" hidden>
     <div class="page-inner page-wide">
       <h1 class="page-title">Dashboard Host</h1>
-      <div class="tabs tabs-4" role="tablist">
+      <div class="tabs tabs-5" role="tablist">
         <button type="button" class="active" data-dash-tab="rooms">🎟 Room</button>
         <button type="button" data-dash-tab="catalog">🎬 Katalog Film</button>
+        <button type="button" data-dash-tab="playlists">🎵 Playlist Musik</button>
         <button type="button" data-dash-tab="stickers">🖼 Stiker</button>
         <button type="button" data-dash-tab="intros">🎞 Intro</button>
       </div>
@@ -187,6 +216,16 @@
             <div id="videoMount" class="video-mount"></div>
             <!-- Pemutar intro (menutupi film selama intro berjalan) -->
             <div id="introMount" class="video-mount intro-mount" hidden></div>
+            <!-- Sampul album untuk lagu audio (MP3) -->
+            <div id="musicCover" class="music-cover" hidden>
+              <div class="music-art"><img id="musicArt" alt="" referrerpolicy="no-referrer"><span id="musicArtFallback" aria-hidden="true">🎵</span></div>
+              <div class="music-meta">
+                <strong id="musicTitle"></strong>
+                <span id="musicArtist"></span>
+                <small id="musicAlbum"></small>
+              </div>
+              <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
             <!-- Menutupi video supaya klik tidak mengontrol pemutar bawaan -->
             <div id="videoShield" class="video-shield"></div>
             <div id="subtitleLayer" class="subtitle-layer" data-size="m" aria-hidden="true" hidden></div>
@@ -219,9 +258,12 @@
 
             <div class="control-row">
               <div class="control-group host-only">
+                <button id="btnPrevTrack" class="btn btn-sm" type="button" title="Lagu sebelumnya" hidden>⏮</button>
                 <button id="btnBack" class="btn btn-sm" type="button" title="Mundur 10 detik">⏪ 10</button>
                 <button id="btnPlay" class="btn btn-sm btn-primary" type="button">▶ Putar</button>
                 <button id="btnForward" class="btn btn-sm" type="button" title="Maju 10 detik">10 ⏩</button>
+                <button id="btnNextTrack" class="btn btn-sm" type="button" title="Lagu berikutnya" hidden>⏭</button>
+                <button id="btnLoop" class="btn btn-sm" type="button" aria-pressed="false" title="Ulangi playlist dari awal setelah lagu terakhir" hidden>🔁</button>
                 <button id="btnCountdown" class="btn btn-sm" type="button" title="Mulai bersama setelah hitung mundur">⏱ Mulai 5 dtk</button>
                 <button id="btnSkipIntro" class="btn btn-sm btn-danger" type="button" hidden>⏭ Lewati intro</button>
               </div>
@@ -229,6 +271,7 @@
 
               <div class="control-group control-right">
                 <button id="btnSubtitle" class="btn btn-sm" type="button" aria-pressed="true" title="Subtitle aktif/nonaktif" hidden>CC</button>
+                <button id="btnYtCaptions" class="btn btn-sm" type="button" aria-pressed="false" title="Teks bawaan YouTube (CC) aktif/nonaktif" hidden>CC YouTube</button>
                 <select id="subtitleSize" class="input input-sm" aria-label="Ukuran subtitle" hidden>
                   <option value="s">Subtitle kecil</option>
                   <option value="m">Subtitle sedang</option>
@@ -281,10 +324,8 @@
             <button id="btnCloseHostSheet" class="btn btn-sm" type="button" aria-label="Tutup panel host">✕</button>
           </div>
           <div id="introPanel" class="media-panel host-only">
-            <strong>🎞 Intro saat film dimulai</strong>
-            <label class="check intro-check"><input type="checkbox" data-intro="wait"> Menunggu penonton (1 mnt)</label>
-            <label class="check intro-check"><input type="checkbox" data-intro="rating"> Rating film</label>
-            <label class="check intro-check"><input type="checkbox" data-intro="atmos"> Dolby Atmos</label>
+            <strong id="introTitle">🎞 Intro saat film dimulai</strong>
+            <div id="introChecks" class="intro-checks"></div>
             <button id="btnStartFilm" class="btn btn-sm btn-primary" type="button">🎬 Mulai Film</button>
             <small id="introHint" class="muted"></small>
           </div>
@@ -309,6 +350,7 @@
       <aside class="sidebar">
         <div class="tabs tabs-flat">
           <button type="button" class="active" data-side-tab="chat">💬 Chat <span id="chatUnread" class="unread" hidden></span></button>
+          <button id="tabPlaylist" type="button" data-side-tab="playlist" hidden>🎵 Playlist</button>
           <button type="button" data-side-tab="timeline">⏱ Timeline (<span id="viewerCount">0</span>)</button>
         </div>
 
@@ -320,6 +362,10 @@
             <input id="chatInput" class="input grow" maxlength="300" placeholder="Tulis pesan…" autocomplete="off" enterkeyhint="send" autocapitalize="sentences">
             <button class="btn btn-primary">Kirim</button>
           </form>
+        </div>
+
+        <div id="panePlaylist" class="pane" hidden>
+          <div id="playlistBody" class="playlist-body"></div>
         </div>
 
         <div id="paneTimeline" class="pane" hidden>
@@ -353,16 +399,30 @@
   <dialog id="createDialog" class="dialog">
     <form id="createForm">
       <h3>Buat Room Nobar</h3>
+      <label class="field">Jenis room
+        <select id="createKind" class="input">
+          <option value="movie">🎬 Room Film</option>
+          <option value="music">🎵 Room Musik (playlist)</option>
+        </select>
+      </label>
       <label class="field">Nama room
         <input id="createName" class="input" required maxlength="60" placeholder="Bioskop Malam Minggu">
       </label>
-      <label class="field">Film
-        <select id="createMovie" class="input"></select>
-      </label>
-      <div id="createCustom" hidden>
-        <label class="field">Judul <input id="createTitle" class="input" maxlength="100"></label>
-        <label class="field">Link video (MP4 / YouTube) <input id="createUrl" class="input" type="url"></label>
-        <label class="field">Link subtitle .srt / .vtt (opsional) <input id="createSubtitle" class="input" type="url"></label>
+      <div id="createFilmBlock">
+        <label class="field">Film
+          <select id="createMovie" class="input"></select>
+        </label>
+        <div id="createCustom" hidden>
+          <label class="field">Judul <input id="createTitle" class="input" maxlength="100"></label>
+          <label class="field">Link video (MP4 / YouTube) <input id="createUrl" class="input" type="url"></label>
+          <label class="field">Link subtitle .srt / .vtt (opsional) <input id="createSubtitle" class="input" type="url"></label>
+        </div>
+      </div>
+      <div id="createMusicBlock" hidden>
+        <label class="field">Playlist
+          <select id="createPlaylist" class="input"></select>
+          <small id="createPlaylistHint" class="field-hint"></small>
+        </label>
       </div>
       <label class="check"><input id="createPublic" type="checkbox" checked> Tampilkan di daftar room (kode tetap wajib)</label>
       <div id="createError" class="alert" role="alert" hidden></div>
@@ -372,6 +432,50 @@
       </div>
     </form>
   </dialog>
+
+  <!-- ============ PERSETUJUAN PERTAMA KALI ============ -->
+  <dialog id="consentDialog" class="dialog dialog-consent" aria-labelledby="consentTitle">
+    <div class="consent-badge" aria-hidden="true">🍿🎧</div>
+    <h3 id="consentTitle">Sebelum nobar dimulai…</h3>
+    <p class="consent-lead"><strong>NobarStudio bukan situs streaming ilegal.</strong> Kami hanyalah ruang kumpul digital:
+      tempat kamu dan teman-teman menekan “putar” di detik yang sama, seolah duduk di sofa yang sama.</p>
+    <ul class="consent-list">
+      <li>🎞 <span>Kami <b>tidak menyimpan, mengunggah, atau menjual</b> film maupun musik apa pun.</span></li>
+      <li>🔗 <span>Semua video &amp; audio berasal dari <b>tautan pihak ketiga</b> yang dipasang host, dan kami <b>tidak terafiliasi</b> dengan penyedia mana pun.</span></li>
+      <li>⚖️ <span>Putar hanya konten yang kamu <b>berhak</b> menontonnya, dan hargai karya para kreatornya.</span></li>
+    </ul>
+    <p class="consent-small">Dengan menekan tombol di bawah, kamu menyetujui
+      <a href="pages/disclaimer.html" target="_blank" rel="noopener">Disclaimer</a>,
+      <a href="pages/terms.html" target="_blank" rel="noopener">Syarat &amp; Ketentuan</a>, dan
+      <a href="pages/privacy.html" target="_blank" rel="noopener">Kebijakan Privasi</a>.</p>
+    <div class="dialog-actions">
+      <button id="consentDecline" class="btn" type="button">Belum, kembali</button>
+      <button id="consentAccept" class="btn btn-primary" type="button">Saya mengerti &amp; setuju 🎬</button>
+    </div>
+  </dialog>
+
+  <!-- ============ FOOTER ============ -->
+  <footer id="siteFooter" class="site-footer" hidden>
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <div class="brand">NOBAR<span>STUDIO</span></div>
+        <p>Platform nonton &amp; dengar bareng satu timeline. Kami bukan penyedia konten: semua sumber video dan audio berasal dari pihak ketiga yang tidak terafiliasi.</p>
+      </div>
+      <nav class="footer-links" aria-label="Tautan footer">
+        <h4>Tentang</h4>
+        <a href="pages/about.html">Tentang Kami</a>
+        <a href="pages/contact.html">Kontak &amp; Bantuan</a>
+      </nav>
+      <nav class="footer-links" aria-label="Kebijakan">
+        <h4>Kebijakan</h4>
+        <a href="pages/privacy.html">Kebijakan Privasi</a>
+        <a href="pages/terms.html">Syarat &amp; Ketentuan</a>
+        <a href="pages/disclaimer.html">Disclaimer</a>
+        <a href="pages/dmca.html">Hak Cipta (DMCA)</a>
+      </nav>
+    </div>
+    <div class="footer-bottom">© <span id="footerYear"></span> NobarStudio. Dibuat untuk berkumpul, bukan untuk membajak.</div>
+  </footer>
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
 

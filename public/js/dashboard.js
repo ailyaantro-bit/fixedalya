@@ -1,12 +1,13 @@
-// Halaman Dashboard Host: tab Room, Katalog Film, Stiker, dan Intro.
+// Halaman Dashboard Host: tab Room, Katalog Film, Playlist Musik, Stiker, dan Intro.
 import { writeRoute } from './route.js';
 import { catalogManager } from './dash-catalog.js';
 import { introsManager } from './dash-intros.js';
+import { playlistManager } from './dash-playlists.js';
 import { roomsManager } from './dash-rooms.js';
 import { stickerManager } from './dash-stickers.js';
 import { $ } from './utils.js';
 
-const TABS = { rooms: roomsManager, catalog: catalogManager, stickers: stickerManager, intros: introsManager };
+const TABS = { rooms: roomsManager, catalog: catalogManager, playlists: playlistManager, stickers: stickerManager, intros: introsManager };
 
 let current = null;
 

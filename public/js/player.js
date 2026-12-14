@@ -183,10 +183,25 @@ function createYouTubeBackend(url, mount, notify) {
   let destroyed = false;
   let playRequestedAt = 0;
   let audio = { volume: 1, muted: false };
+  let captions = false; // teks bawaan YouTube: mati kecuali penonton menyalakannya sendiri
 
   const applyAudio = () => {
     yt.setVolume(audio.volume * 100);
     if (audio.muted) yt.mute(); else yt.unMute();
+  };
+
+  // YouTube bisa menyalakan CC sendiri (preferensi akun / video yang memiliki CC otomatis).
+  // Modul captions dimatikan paksa, lalu dinyalakan hanya bila diminta.
+  const applyCaptions = () => {
+    if (!ready) return;
+    try {
+      if (captions) yt.loadModule('captions');
+      else {
+        yt.setOption('captions', 'track', {});
+        yt.unloadModule('captions');
+        yt.unloadModule('cc');
+      }
+    } catch { /* modul belum tersedia */ }
   };
 
   const videoId = youTubeId(url);
@@ -197,14 +212,18 @@ function createYouTubeBackend(url, mount, notify) {
       videoId,
       width: '100%',
       height: '100%',
-      playerVars: { controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1, iv_load_policy: 3 },
+      playerVars: { controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1, iv_load_policy: 3, cc_load_policy: 0, hl: 'id' },
       events: {
         onReady: () => {
           ready = true;
           yt.getIframe().setAttribute('tabindex', '-1');
           applyAudio();
+          applyCaptions();
           notify();
         },
+        // CC bisa muncul lagi saat video mulai diputar atau modul dimuat: matikan lagi jika tidak diminta
+        onStateChange: () => { if (!captions) applyCaptions(); },
+        onApiChange: () => { if (!captions) applyCaptions(); },
         onError: () => { failed = true; }
       }
     });
@@ -251,6 +270,7 @@ function createYouTubeBackend(url, mount, notify) {
       if (wasIdle && !playRequestedAt) yt.pauseVideo();
     },
     setRate: () => {},
+    setCaptions: on => { captions = Boolean(on); applyCaptions(); },
     setVolume: value => { audio.volume = value; if (ready) applyAudio(); },
     setMuted: muted => { audio.muted = muted; if (ready) applyAudio(); },
     destroy() {
@@ -267,6 +287,8 @@ export function createPlayer(stage, mount) {
   let source = '';
   let aspect = { mode: 'fit', zoom: 1.25 };
   let audio = { volume: 1, muted: false };
+  let captions = false;
+  let kind = '';
 
   /** Menghitung ukuran gambar sesuai pilihan tampilan, lalu menaruhnya di tengah. */
   function layout() {
@@ -312,8 +334,10 @@ export function createPlayer(stage, mount) {
       source = url;
       const create = type === 'youtube' ? createYouTubeBackend : createFileBackend;
       backend = create(url, mount, layout);
+      kind = type === 'youtube' ? 'youtube' : 'file';
       backend.setVolume(audio.volume);
       backend.setMuted(audio.muted);
+      backend.setCaptions?.(captions);
       layout();
       return true;
     },
@@ -334,6 +358,8 @@ export function createPlayer(stage, mount) {
     setVolume(value) { audio.volume = value; backend?.setVolume(value); },
     setMuted(muted) { audio.muted = muted; backend?.setMuted(muted); },
     isMuted: () => audio.muted,
+    isYouTube: () => kind === 'youtube',
+    setCaptions(on) { captions = Boolean(on); backend?.setCaptions?.(captions); },
     setAspect(mode, zoom) { aspect = { mode, zoom }; layout(); }
   };
 }

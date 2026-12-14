@@ -16,6 +16,7 @@ import { el, toast } from './utils.js';
  *   defaults                nilai awal formulir "Tambah"
  *   hint                    teks bantuan di atas daftar
  *   validate(payload, items) (opsional) lempar Error untuk membatalkan simpan
+ *   extraActions(item, reload) (opsional) -> [Node] tombol tambahan pada kartu
  * }
  */
 export function createManager(config) {
@@ -66,7 +67,7 @@ export function createManager(config) {
 
   async function remove(item) {
     const { title } = config.describe(item);
-    if (!confirmAction(`Hapus ${config.singular} "${title}" secara permanen?`)) return;
+    if (!await confirmAction(`Hapus ${config.singular} "${title}" secara permanen?`, { title: `Hapus ${config.singular}?`, confirmLabel: 'Hapus' })) return;
     try {
       await api(config.deleteAction, { id: item.id });
       toast(`${capitalize(config.singular)} dihapus.`);
@@ -86,6 +87,7 @@ export function createManager(config) {
         el('div', { class: 'badges' }, ...info.badges.filter(Boolean).map(b => el('span', { class: 'badge-pill', text: b })))),
       el('div', { class: 'manage-actions' },
         toggleSwitch(item.active, 'Aktif', input => toggleActive(item, input)),
+        ...(config.extraActions ? config.extraActions(item, () => load(true)) : []),
         el('button', { class: 'btn btn-sm', type: 'button', text: 'Edit', onclick: () => openEditor(item) }),
         el('button', { class: 'btn btn-sm btn-danger', type: 'button', text: 'Hapus', onclick: () => remove(item) })));
   }

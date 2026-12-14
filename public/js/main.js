@@ -1,13 +1,13 @@
 // Titik masuk aplikasi: mengatur perpindahan antar halaman dan URL parameter.
 import { api, hasToken, setToken, setUnauthorizedHandler } from './api.js';
 import { initAuth, showAuth } from './auth.js';
-import { applySearch, hideCatalog, initCatalog, join, openJoin, openMovieById, resetCatalog, showCatalog } from './catalog.js';
+import { applySearch, hideCatalog, initCatalog, join, openJoin, openMovieById, resetCatalog, setHomeTab, showCatalog } from './catalog.js';
 import { initChat } from './chat.js';
 import { hideDashboard, initDashboard, showDashboard } from './dashboard.js';
 import { initProfile, showProfile } from './profile.js';
 import { readRoute, writeRoute } from './route.js';
 import { enterStudio, forgetRoom, initStudio, leaveStudio, savedRoomCode } from './studio.js';
-import { $, toast } from './utils.js';
+import { $, store, toast } from './utils.js';
 import { initViewport } from './viewport.js';
 
 let user = null;
@@ -63,6 +63,7 @@ async function showPage(name, route = {}) {
   lastRoute = { page: name, tab: route.tab || '' };
   toggleMenu(false);
   $('appNav').hidden = false;
+  $('siteFooter').hidden = false;
   $('searchInput').hidden = name !== 'catalog';
   $('profileView').hidden = name !== 'profile';
   $('dashboardView').hidden = name !== 'dashboard';
@@ -70,6 +71,7 @@ async function showPage(name, route = {}) {
 
   if (name !== 'dashboard') hideDashboard();
   if (name === 'catalog') {
+    setHomeTab(route.home || 'film');
     applySearch(route.q || '');
     await showCatalog(user);
     if (route.movie && lastRoute.page === 'catalog') openMovieById(route.movie);
@@ -84,6 +86,7 @@ function enterRoom(studio) {
   hideCatalog();
   hideDashboard();
   $('appNav').hidden = true;
+  $('siteFooter').hidden = true;
   $('profileView').hidden = true;
   $('dashboardView').hidden = true;
   enterStudio(studio, user);
@@ -96,7 +99,7 @@ function signOut(message = '') {
   setToken('');
   resetCatalog();
   hideDashboard();
-  for (const id of ['appNav', 'profileView', 'dashboardView']) $(id).hidden = true;
+  for (const id of ['appNav', 'profileView', 'dashboardView', 'siteFooter']) $(id).hidden = true;
   writeRoute({}, { replace: true });
   showAuth(message);
 }
@@ -131,8 +134,32 @@ async function start(signedInUser) {
   showPage(route.page, route);
 }
 
+/* ---------- Persetujuan pertama kali ---------- */
+const CONSENT_KEY = 'nobar_consent_v1';
+
+function initConsent() {
+  $('footerYear').textContent = String(new Date().getFullYear());
+  if (store.get(CONSENT_KEY)) return;
+  const dialog = $('consentDialog');
+  // Tidak bisa ditutup dengan Esc / klik di luar: pengguna harus memilih
+  dialog.addEventListener('cancel', event => event.preventDefault());
+  $('consentAccept').addEventListener('click', () => {
+    store.set(CONSENT_KEY, { accepted: true, at: Date.now() });
+    dialog.close();
+  });
+  // Jika tertutup tanpa persetujuan (mis. lewat Esc), tampilkan lagi
+  dialog.addEventListener('close', () => { if (!store.get(CONSENT_KEY)) dialog.showModal(); });
+  $('consentDecline').addEventListener('click', () => {
+    // Tidak setuju: tinggalkan situs dengan sopan
+    if (history.length > 1) history.back();
+    else location.replace('about:blank');
+  });
+  dialog.showModal();
+}
+
 async function boot() {
   initViewport();
+  initConsent();
   registerCache();
   initAuth(start);
   initChat();

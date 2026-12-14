@@ -1,3 +1,5 @@
+import { copyDialog } from './modal.js';
+
 export const $ = id => document.getElementById(id);
 
 /** Daftar emoticon profil. Harus sama dengan AVATARS di gas/kode.gs. */
@@ -50,7 +52,7 @@ export async function copyText(text, successMessage) {
     await navigator.clipboard.writeText(text);
     toast(successMessage);
   } catch {
-    window.prompt('Salin teks ini:', text);
+    copyDialog(text);
   }
 }
 

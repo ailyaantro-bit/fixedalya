@@ -2,31 +2,45 @@
 import { api } from './api.js';
 import { writeRoute } from './route.js';
 import { $, el, showError, toast, withBusy } from './utils.js';
+import { trackCover } from './tracks.js';
 
 const REFRESH_MS = 30000;
 
 let user = null;
 let movies = [];
 let rooms = [];
+let playlists = [];
+let homeTab = 'film'; // 'film' | 'music'
 let onEnterRoom = () => {};
 let refreshTimer = null;
 let joinRoomId = '';
 
 export const getMovies = () => movies;
 
+/** Parameter URL beranda: kata kunci, tab musik, dan film yang dibuka. */
+const routeState = (extra = {}) => ({ q: $('searchInput').value.trim(), home: homeTab === 'music' ? 'music' : '', ...extra });
+
 export function initCatalog(options) {
   onEnterRoom = options.onEnterRoom;
 
   let searchTimer;
   $('searchInput').addEventListener('input', () => {
-    renderShelves();
+    renderHome();
     // Simpan kata kunci di URL (?q=) tanpa menambah riwayat browser
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => writeRoute({ q: $('searchInput').value.trim() }, { replace: true }), 400);
+    searchTimer = setTimeout(() => writeRoute(routeState(), { replace: true }), 400);
   });
+  document.querySelectorAll('[data-home-tab]').forEach(button => {
+    button.addEventListener('click', () => {
+      setHomeTab(button.dataset.homeTab);
+      writeRoute(routeState(), { replace: true });
+    });
+  });
+  $('btnRefreshMusic').addEventListener('click', e => withBusy(e.currentTarget, 'Memuat…', refresh));
+  $('createKind').addEventListener('change', updateCreateKind);
   $('movieDialog').addEventListener('close', () => {
     // Hanya saat masih di halaman katalog (dialog juga ditutup otomatis saat pindah halaman)
-    if (!$('catalogView').hidden) writeRoute({ q: $('searchInput').value.trim() }, { replace: true });
+    if (!$('catalogView').hidden) writeRoute(routeState(), { replace: true });
   });
   $('btnRefresh').addEventListener('click', e => withBusy(e.currentTarget, 'Memuat…', refresh));
   $('btnOpenJoin').addEventListener('click', () => openJoin());
@@ -37,7 +51,7 @@ export function initCatalog(options) {
   $('joinForm').addEventListener('submit', submitJoin);
   $('createForm').addEventListener('submit', submitCreate);
 
-  document.querySelectorAll('dialog').forEach(dialog => {
+  document.querySelectorAll('dialog:not(#consentDialog)').forEach(dialog => {
     dialog.addEventListener('click', event => {
       // Klik pada backdrop atau tombol "Batal" menutup dialog
       if (event.target === dialog || event.target.closest('[data-close]')) dialog.close();
@@ -58,7 +72,26 @@ export async function showCatalog(currentUser) {
 /** Mengisi kolom pencarian dari URL (?q=). Hasil digambar saat data katalog sudah ada. */
 export function applySearch(query) {
   $('searchInput').value = query || '';
-  if (movies.length) renderShelves();
+  if (movies.length || playlists.length) renderHome();
+}
+
+/** Beralih antara tab Film dan Musik di beranda. */
+export function setHomeTab(tab) {
+  homeTab = tab === 'music' ? 'music' : 'film';
+  document.querySelectorAll('[data-home-tab]').forEach(b => {
+    const on = b.dataset.homeTab === homeTab;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', String(on));
+  });
+  $('filmSection').hidden = homeTab !== 'film';
+  $('musicSection').hidden = homeTab !== 'music';
+  $('searchInput').placeholder = homeTab === 'music' ? 'Cari playlist atau lagu…' : 'Cari judul atau genre…';
+  if (homeTab === 'film') {
+    renderHero();
+  } else {
+    stopHeroTimer();
+  }
+  renderHome();
 }
 
 /** Membuka detail film dari URL (?movie=ID). */
@@ -72,7 +105,7 @@ export function hideCatalog() {
   clearInterval(refreshTimer);
   stopHeroTimer();
   $('catalogView').hidden = true;
-  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  document.querySelectorAll('dialog[open]:not(#consentDialog)').forEach(d => d.close());
 }
 
 export function resetCatalog() {
@@ -80,6 +113,7 @@ export function resetCatalog() {
   user = null;
   movies = [];
   rooms = [];
+  playlists = [];
   $('searchInput').value = '';
 }
 
@@ -88,13 +122,15 @@ async function refresh(silent = false) {
     const data = await api('home');
     if (!user) return;
     const changed = JSON.stringify(movies) !== JSON.stringify(data.movies);
+    const changedPlaylists = JSON.stringify(playlists) !== JSON.stringify(data.playlists || []);
     movies = data.movies;
+    playlists = data.playlists || [];
     rooms = data.rooms;
     renderRooms();
     // Hindari me-render ulang rak (posisi scroll hilang) bila katalog tidak berubah
-    if (changed || silent !== true) {
-      renderHero();
-      renderShelves();
+    if (changed || changedPlaylists || silent !== true) {
+      if (homeTab === 'film') renderHero();
+      renderHome();
     }
   } catch (err) {
     if (silent !== true) toast(err.message, 'error');
@@ -130,7 +166,7 @@ function movieCard(movie) {
     metaLine(movie));
 }
 
-const HERO_MAX = 3;      // maksimal film pada slider banner
+const HERO_MAX = 5;      // maksimal film pada slider banner
 const HERO_DELAY = 6500; // jeda pindah otomatis (ms)
 let heroIndex = 0;
 let heroTimer = null;
@@ -237,6 +273,8 @@ function shelf(title, list, layout = 'shelf-row') {
     el('div', { class: layout }, ...list.map(movieCard)));
 }
 
+const renderHome = () => (homeTab === 'music' ? renderPlaylists() : renderShelves());
+
 function renderShelves() {
   const query = $('searchInput').value.trim().toLowerCase();
   $('hero').hidden = Boolean(query) || !movies.length;
@@ -269,6 +307,7 @@ function renderShelves() {
 }
 
 function roomCard(room) {
+  const music = room.kind === 'music';
   const button = room.mine
     ? el('button', { class: 'btn btn-sm btn-primary', type: 'button', text: 'Buka', onclick: () => join(room.room_code).catch(err => toast(err.message, 'error')) })
     : el('button', { class: 'btn btn-sm', type: 'button', text: '🔒 Masuk', onclick: () => openJoin(room) });
@@ -276,21 +315,75 @@ function roomCard(room) {
     poster(room.movie_title, room.poster),
     el('div', { class: 'room-info' },
       el('strong', { text: room.room_name }),
-      el('span', { text: `🎬 ${room.movie_title}` }),
+      el('span', { text: `${music ? '🎵' : '🎬'} ${room.movie_title}` }),
       el('span', { text: room.mine ? `Room Anda • ${room.room_code}` : `Host: ${room.host_name}` }),
       el('span', { class: 'live', text: `● ${room.viewers} online` })),
     button);
 }
 
 function renderRooms() {
-  const empty = user.role === 'host'
-    ? 'Belum ada room aktif. Klik "+ Buat Room" untuk memulai.'
-    : 'Belum ada room yang tayang. Kalau sudah punya kode dari host, klik "Masukkan Kode".';
-  $('roomsList').replaceChildren(...(rooms.length ? rooms.map(roomCard) : [el('div', { class: 'empty', text: empty })]));
+  const isHost = user.role === 'host';
+  const fill = (target, list, empty) => target.replaceChildren(...(list.length ? list.map(roomCard) : [el('div', { class: 'empty', text: empty })]));
+  fill($('roomsList'), rooms.filter(r => r.kind !== 'music'), isHost
+    ? 'Belum ada room film aktif. Klik "+ Buat Room" untuk memulai.'
+    : 'Belum ada room film yang tayang. Kalau sudah punya kode dari host, klik "Masukkan Kode".');
+  fill($('musicRoomsList'), rooms.filter(r => r.kind === 'music'), isHost
+    ? 'Belum ada room musik aktif. Buat playlist di Dashboard Host, lalu klik "+ Buat Room" › Room Musik.'
+    : 'Belum ada room musik yang aktif. Kalau sudah punya kode dari host, klik "Masukkan Kode".');
+}
+
+/* ---------- Tab Musik: playlist ---------- */
+function playlistCard(playlist) {
+  return el('button', { class: 'movie-card playlist-card', type: 'button', onclick: () => openPlaylist(playlist) },
+    poster(playlist.name, playlist.poster || (playlist.tracks[0] && trackCover(playlist.tracks[0]))),
+    el('strong', { text: playlist.name }),
+    el('div', { class: 'meta' }, el('span', { text: `${playlist.count} lagu` }), playlist.mine && el('span', { text: 'Milik Anda' })));
+}
+
+function renderPlaylists() {
+  const query = $('searchInput').value.trim().toLowerCase();
+  $('musicRoomsSection').hidden = Boolean(query);
+  const matches = p => `${p.name} ${p.description} ${p.host_name} ${p.tracks.map(t => `${t.title} ${t.artist} ${t.album || ''}`).join(' ')}`.toLowerCase().includes(query);
+  const list = query ? playlists.filter(matches) : playlists;
+
+  if (!list.length) {
+    const hint = query ? 'Tidak ada playlist yang cocok.'
+      : user.role === 'host' ? 'Belum ada playlist. Buat di Dashboard Host › Playlist Musik.' : 'Belum ada playlist musik. Host belum menambahkannya.';
+    $('playlistShelves').replaceChildren(el('div', { class: 'shelf' }, el('div', { class: 'empty', text: hint })));
+    return;
+  }
+  const sections = [el('section', { class: 'shelf' },
+    el('h2', { text: query ? `Hasil pencarian (${list.length})` : 'Playlist Musik' }),
+    el('div', { class: query ? 'shelf-grid' : 'shelf-row' }, ...list.map(playlistCard)))];
+  const mine = list.filter(p => p.mine);
+  if (!query && user.role === 'host' && mine.length && mine.length !== list.length) {
+    sections.push(el('section', { class: 'shelf' }, el('h2', { text: 'Playlist Saya' }), el('div', { class: 'shelf-row' }, ...mine.map(playlistCard))));
+  }
+  $('playlistShelves').replaceChildren(...sections);
+}
+
+function openPlaylist(playlist) {
+  const dialog = $('movieDialog');
+  const live = rooms.filter(r => r.kind === 'music');
+  dialog.replaceChildren(el('div', { class: 'movie-detail' },
+    poster(playlist.name, playlist.poster || (playlist.tracks[0] && trackCover(playlist.tracks[0]))),
+    el('div', { class: 'movie-detail-body' },
+      el('h3', { text: `🎵 ${playlist.name}` }),
+      el('div', { class: 'meta' }, el('span', { text: `${playlist.count} lagu` }), el('span', { text: `Host: ${playlist.host_name}` })),
+      playlist.description && el('p', { text: playlist.description }),
+      el('ol', { class: 'playlist-preview' }, ...playlist.tracks.slice(0, 12).map(t =>
+        el('li', {}, el('strong', { text: t.title }), t.artist && el('span', { text: ` — ${t.artist}` })))),
+      playlist.count > 12 && el('p', { class: 'muted', text: `…dan ${playlist.count - 12} lagu lainnya` }),
+      el('div', { class: 'movie-actions' },
+        playlist.mine && el('button', { class: 'btn btn-primary', type: 'button', text: '▶ Buat Room Musik', onclick: () => { dialog.close(); openCreate(undefined, 'music', playlist.id); } }),
+        !playlist.mine && user.role !== 'host' && el('button', { class: 'btn btn-primary', type: 'button', text: '🎟 Masukkan Kode Host', onclick: () => { dialog.close(); openJoin(); } }),
+        el('button', { class: 'btn', type: 'button', text: 'Tutup', 'data-close': '' })),
+      live.length ? el('div', { class: 'movie-rooms' }, el('h4', { text: 'Room musik yang sedang aktif' }), ...live.slice(0, 4).map(roomCard)) : null)));
+  dialog.showModal();
 }
 
 function openMovie(movie) {
-  writeRoute({ q: $('searchInput').value.trim(), movie: movie.id }, { replace: true });
+  writeRoute(routeState({ movie: movie.id }), { replace: true });
   const dialog = $('movieDialog');
   const showing = rooms.filter(r => r.movie_title === movie.title);
   dialog.replaceChildren(el('div', { class: 'movie-detail' },
@@ -311,7 +404,7 @@ function openMovie(movie) {
 
 /* ---------- Gabung & buat room ---------- */
 export function openJoin(room = null, prefill = '') {
-  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  document.querySelectorAll('dialog[open]:not(#consentDialog)').forEach(d => d.close());
   joinRoomId = room?.room_id || '';
   $('joinTitle').textContent = room ? room.room_name : 'Gabung Room';
   $('joinHint').textContent = room
@@ -347,11 +440,36 @@ export function fillMovieSelect(select, selected) {
   if (selected !== undefined) select.value = selected;
 }
 
-function openCreate(movieId) {
+/** Tampilkan bagian formulir sesuai jenis room (film / musik). */
+async function updateCreateKind() {
+  const music = $('createKind').value === 'music';
+  $('createFilmBlock').hidden = music;
+  $('createMusicBlock').hidden = !music;
+  if (!music) return;
+  const select = $('createPlaylist');
+  const hint = $('createPlaylistHint');
+  hint.textContent = 'Memuat playlist Anda…';
+  try {
+    const { playlists: mine } = await api('playlist_list');
+    const usable = mine.filter(p => p.tracks.length);
+    const wanted = select.dataset.want || select.value;
+    select.replaceChildren(...usable.map(p => el('option', { value: p.id, text: `${p.name} (${p.tracks.length} lagu)` })));
+    if (wanted && usable.some(p => p.id === wanted)) select.value = wanted;
+    delete select.dataset.want;
+    hint.textContent = usable.length ? 'Daftar lagu bisa diubah kapan saja, juga saat room berjalan.' : 'Belum ada playlist berisi lagu. Buat dulu di Dashboard Host › Playlist Musik.';
+  } catch (err) {
+    hint.textContent = err.message;
+  }
+}
+
+export function openCreate(movieId, kind = 'movie', playlistId = '') {
   fillMovieSelect($('createMovie'), movieId);
   $('createCustom').hidden = $('createMovie').value !== '';
+  $('createKind').value = kind;
+  $('createPlaylist').dataset.want = playlistId;
   showError($('createError'));
   $('createDialog').showModal();
+  updateCreateKind();
 }
 
 async function submitCreate(event) {
@@ -359,8 +477,14 @@ async function submitCreate(event) {
   showError($('createError'));
   await withBusy(event.submitter, 'Menyiapkan…', async () => {
     try {
+      const music = $('createKind').value === 'music';
       const movieId = $('createMovie').value;
-      const data = await api('create_room', {
+      const data = await api('create_room', music ? {
+        kind: 'music',
+        room_name: $('createName').value.trim(),
+        playlist_id: $('createPlaylist').value,
+        is_public: $('createPublic').checked
+      } : {
         room_name: $('createName').value.trim(),
         movie_id: movieId,
         movie_title: $('createTitle').value.trim(),

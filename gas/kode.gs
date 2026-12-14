@@ -9,7 +9,8 @@
  *   3. Deploy > Web app (Execute as: Me, Who has access: Anyone).
  *
  * Setelah memperbarui kode ini di spreadsheet lama, jalankan setupSheets() sekali lagi agar kolom
- * dan sheet baru (Intros, subtitle_url, intro_queue, dll.) ditambahkan.
+ * dan sheet baru (Playlists, kolom kind/playlist/track_index/cover di Studios, label/scope di Intros, dll.)
+ * ditambahkan, lalu Deploy > Manage deployments > Edit > New version.
  *
  * Menjadikan akun lama sebagai HOST: ubah kolom `role` di sheet Users menjadi `host`,
  * lalu minta user tersebut login ulang.
@@ -22,7 +23,8 @@ const SHEET_NAMES = {
   CHATS: 'Chats',
   MEMBERS: 'Members',
   STICKERS: 'Stickers',
-  INTROS: 'Intros'
+  INTROS: 'Intros',
+  PLAYLISTS: 'Playlists'
 };
 
 const SCHEMAS = {
@@ -33,11 +35,13 @@ const SCHEMAS = {
   Studios: ['room_code', 'room_name', 'host_id', 'host_name', 'movie_title', 'video_url',
     'video_type', 'is_playing', 'current_time', 'updated_at', 'control_mode', 'is_public',
     'room_id', 'poster', 'rev', 'status', 'created_at', 'subtitle_url', 'intro_queue', 'intro_start',
-    'locked', 'chat_cleared'],
+    'locked', 'chat_cleared', 'kind', 'playlist', 'track_index', 'cover'],
   Chats: ['timestamp', 'room_code', 'user_id', 'sender', 'avatar', 'type', 'message'],
   Members: ['room_code', 'user_id', 'name', 'avatar', 'color', 'is_host', 'peer_id', 'last_seen', 'kicked'],
   Stickers: ['sticker_id', 'name', 'file', 'active'],
-  Intros: ['intro_id', 'host_id', 'type', 'url', 'duration', 'enabled', 'updated_at']
+  Intros: ['intro_id', 'host_id', 'type', 'url', 'duration', 'enabled', 'updated_at', 'label', 'scope'],
+  Playlists: ['playlist_id', 'host_id', 'host_name', 'name', 'description', 'poster', 'tracks', 'active',
+    'created_at', 'updated_at']
 };
 
 const LIMITS = {
@@ -46,7 +50,12 @@ const LIMITS = {
   CHAT_KEEP: 40,
   CHAT_MAX_CHARS: 300,
   CHAT_MAX_ROWS: 800,
-  COUNTDOWN_MAX_S: 10
+  COUNTDOWN_MAX_S: 10,
+  HERO_MAX: 5,           // slider banner beranda
+  TRACKS_MAX: 40,        // lagu per playlist
+  PLAYLISTS_MAX: 30,     // playlist per host
+  CELL_MAX: 45000,       // batas aman 1 sel Sheets (50.000 karakter)
+  INTRO_CUSTOM_MAX: 12
 };
 
 const REACTIONS = ['🍿', '😂', '😱', '😭', '❤️', '🔥', '👏'];
@@ -449,7 +458,186 @@ function actionHome_(user) {
     }
     return copy;
   });
-  return { ok: true, user, movies, rooms: listRooms_(user) };
+  const playlists = playlists_().map(p => {
+    const copy = Object.assign({}, p, { mine: p.host_id === user.id });
+    delete copy.host_id;
+    return copy;
+  });
+  return { ok: true, user, movies, playlists, rooms: listRooms_(user) };
+}
+
+// =========================================================================
+// 4b. PLAYLIST MUSIK (daftar lagu: YouTube atau link langsung MP3/MP4)
+// =========================================================================
+const AUDIO_EXT = /\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|weba)(?:$|[?#])/i;
+
+function trackKind_(url) {
+  if (/(youtube\.com|youtu\.be)\//i.test(url)) return 'youtube';
+  return AUDIO_EXT.test(url) ? 'audio' : 'video';
+}
+
+function parseTracks_(raw) {
+  let list = [];
+  try { list = JSON.parse(String(raw || '[]')); } catch (err) { list = []; }
+  return Array.isArray(list) ? list : [];
+}
+
+/** Memvalidasi daftar lagu kiriman klien dan memberi id yang unik. */
+function cleanTracks_(input) {
+  if (!Array.isArray(input)) fail_('Daftar lagu tidak valid.');
+  if (input.length > LIMITS.TRACKS_MAX) fail_('Maksimal ' + LIMITS.TRACKS_MAX + ' lagu per playlist.');
+  const seen = {};
+  const tracks = input.map(function (t, i) {
+    if (!t || typeof t !== 'object') fail_('Lagu #' + (i + 1) + ' tidak valid.');
+    const title = String(t.title || '').trim().slice(0, 100);
+    if (!title) fail_('Judul lagu #' + (i + 1) + ' wajib diisi.');
+    const url = cleanUrl_(t.url, 'Link lagu #' + (i + 1), { required: true });
+    let id = String(t.id || '').trim();
+    if (!/^[A-Za-z0-9_-]{3,20}$/.test(id) || seen[id]) id = 'T' + Utilities.getUuid().slice(0, 7);
+    seen[id] = true;
+    return {
+      id: id,
+      title: title,
+      artist: String(t.artist || '').trim().slice(0, 80),
+      album: String(t.album || '').trim().slice(0, 80),
+      url: url,
+      cover: cleanUrl_(t.cover, 'Link cover lagu #' + (i + 1), { relative: true }),
+      kind: trackKind_(url)
+    };
+  });
+  if (JSON.stringify(tracks).length > LIMITS.CELL_MAX) {
+    fail_('Playlist terlalu panjang untuk disimpan. Kurangi jumlah lagu atau pakai link yang lebih pendek.');
+  }
+  return tracks;
+}
+
+/** Versi aman untuk penonton: tanpa link sumber. */
+function publicTracks_(tracks) {
+  return tracks.map(t => ({
+    id: String(t.id), title: String(t.title), artist: String(t.artist || ''), album: String(t.album || ''),
+    cover: String(t.cover || ''), kind: String(t.kind || 'audio')
+  }));
+}
+
+function trackMedia_(track) {
+  return {
+    movie_title: track.title + (track.artist ? ' — ' + track.artist : ''),
+    video_url: track.url,
+    video_type: track.kind === 'youtube' ? 'youtube' : 'mp4',
+    cover: track.cover || '',
+    subtitle_url: ''
+  };
+}
+
+function playlists_() {
+  return cached_('playlists', 60, () => table_(SHEET_NAMES.PLAYLISTS).rows
+    .filter(r => r.playlist_id && isTrue_(r.active))
+    .map(r => {
+      const tracks = parseTracks_(r.tracks);
+      return {
+        id: String(r.playlist_id),
+        host_id: String(r.host_id),
+        host_name: String(r.host_name || ''),
+        name: String(r.name),
+        description: String(r.description || ''),
+        poster: String(r.poster || '') || (tracks[0] && tracks[0].cover) || '',
+        count: tracks.length,
+        tracks: publicTracks_(tracks)
+      };
+    })
+    .filter(p => p.count));
+}
+
+function playlistAdminView_(r) {
+  return {
+    id: String(r.playlist_id),
+    name: String(r.name),
+    description: String(r.description || ''),
+    poster: String(r.poster || ''),
+    tracks: parseTracks_(r.tracks),
+    active: isTrue_(r.active),
+    updated_at: Number(r.updated_at) || 0
+  };
+}
+
+function actionPlaylistList_(user) {
+  requireHostRole_(user);
+  const playlists = table_(SHEET_NAMES.PLAYLISTS).rows
+    .filter(r => r.playlist_id && String(r.host_id) === user.id)
+    .map(playlistAdminView_);
+  return { ok: true, playlists };
+}
+
+/** Membuat playlist baru (tanpa id) atau memperbarui (dengan id; hanya kolom yang dikirim). */
+function actionPlaylistSave_(user, body) {
+  requireHostRole_(user);
+  const input = body.playlist && typeof body.playlist === 'object' ? body.playlist : {};
+  const id = String(input.id || '').trim();
+  const changes = {};
+
+  if (hasKey_(input, 'name')) {
+    const name = String(input.name).trim().slice(0, 60);
+    if (!name) fail_('Nama playlist wajib diisi.');
+    changes.name = name;
+  }
+  if (hasKey_(input, 'description')) changes.description = String(input.description).trim().slice(0, 300);
+  if (hasKey_(input, 'poster')) changes.poster = cleanUrl_(input.poster, 'Link poster', { relative: true });
+  if (hasKey_(input, 'active')) changes.active = input.active === true;
+  if (hasKey_(input, 'tracks')) changes.tracks = JSON.stringify(cleanTracks_(input.tracks));
+  changes.updated_at = Date.now();
+
+  return withLock_(() => {
+    const t = table_(SHEET_NAMES.PLAYLISTS);
+    const mine = t.rows.filter(r => r.playlist_id && String(r.host_id) === user.id);
+    let row;
+    if (id) {
+      row = mine.filter(r => String(r.playlist_id) === id)[0];
+      if (!row) fail_('Playlist tidak ditemukan.');
+      t.update(row, changes);
+    } else {
+      if (!changes.name) fail_('Nama playlist wajib diisi.');
+      if (mine.length >= LIMITS.PLAYLISTS_MAX) fail_('Maksimal ' + LIMITS.PLAYLISTS_MAX + ' playlist per host.');
+      row = Object.assign({ active: true, tracks: '[]', description: '' }, changes, {
+        playlist_id: 'PL-' + Utilities.getUuid().slice(0, 6).toUpperCase(),
+        host_id: user.id,
+        host_name: user.name,
+        created_at: Date.now()
+      });
+      t.append(row);
+    }
+    CacheService.getScriptCache().remove('playlists');
+    return { ok: true, playlist: playlistAdminView_(row) };
+  });
+}
+
+function actionPlaylistDelete_(user, body) {
+  requireHostRole_(user);
+  const id = String(body.id || '').trim();
+  return withLock_(() => {
+    const t = table_(SHEET_NAMES.PLAYLISTS);
+    const row = t.rows.filter(r => String(r.playlist_id) === id && String(r.host_id) === user.id)[0];
+    if (!row) fail_('Playlist tidak ditemukan.');
+    t.sheet.deleteRow(row._row);
+    CacheService.getScriptCache().remove('playlists');
+    return { ok: true };
+  });
+}
+
+/** Salinan playlist (milik host) untuk room musik baru. */
+function resolveMusic_(user, body) {
+  const id = String(body.playlist_id || '').trim();
+  const row = table_(SHEET_NAMES.PLAYLISTS).rows
+    .filter(r => String(r.playlist_id) === id && String(r.host_id) === user.id)[0];
+  if (!row) fail_('Playlist tidak ditemukan. Buat playlist lebih dulu di Dashboard Host.');
+  const tracks = parseTracks_(row.tracks);
+  if (!tracks.length) fail_('Playlist masih kosong. Tambahkan lagu di Dashboard Host › Playlist Musik.');
+  const media = trackMedia_(tracks[0]);
+  return {
+    tracks: tracks,
+    poster: String(row.poster || '') || tracks[0].cover || '',
+    media: media,
+    name: String(row.name)
+  };
 }
 
 /** Kode room TIDAK pernah dikirim ke siapa pun selain host pemiliknya. */
@@ -473,6 +661,7 @@ function listRooms_(user) {
       host_name: String(s.host_name),
       movie_title: String(s.movie_title),
       poster: String(s.poster || ''),
+      kind: String(s.kind || 'movie'),
       viewers: online,
       mine,
       room_code: mine ? String(s.room_code) : undefined
@@ -494,6 +683,10 @@ function studioView_(s) {
     video_url: String(s.video_url),
     video_type: String(s.video_type),
     poster: String(s.poster || ''),
+    cover: String(s.cover || ''),
+    kind: String(s.kind || 'movie'),
+    track_index: Number(s.track_index) || 0,
+    playlist: s.kind === 'music' ? publicTracks_(parseTracks_(s.playlist)) : [],
     is_playing: isTrue_(s.is_playing),
     position: Number(s.current_time) || 0,
     updated_at: Number(s.updated_at) || 0,
@@ -643,7 +836,8 @@ function detectType_(url) {
 
 function actionCreateRoom_(user, body) {
   requireHostRole_(user);
-  const media = resolveMedia_(body);
+  const music = body.kind === 'music' ? resolveMusic_(user, body) : null;
+  const media = music ? music.media : resolveMedia_(body);
   const roomName = String(body.room_name || '').trim().slice(0, 60);
   if (!roomName) fail_('Nama room wajib diisi.');
 
@@ -666,8 +860,11 @@ function actionCreateRoom_(user, body) {
       intro_start: 0,
       rev: 1,
       status: 'active',
-      created_at: Date.now()
-    }, media);
+      created_at: Date.now(),
+      kind: music ? 'music' : 'movie',
+      playlist: music ? JSON.stringify(music.tracks) : '',
+      track_index: 0
+    }, media, music ? { poster: music.poster } : {});
     t.append(row);
     addMember_(code, user, true);
     cachePut_('s:' + code, studioView_(row), 600);
@@ -718,6 +915,78 @@ function actionChangeMedia_(user, body) {
     intro_queue: '',
     intro_start: 0
   }, media));
+}
+
+/** Pindah lagu (index / next / prev). Dipakai host, juga otomatis saat lagu selesai (from = lagu yang selesai). */
+function actionRoomTrack_(user, body) {
+  return mutateStudio_(user, normalizeCode_(body.room_code), row => {
+    if (row.kind !== 'music') fail_('Room ini bukan room musik.');
+    const tracks = parseTracks_(row.playlist);
+    if (!tracks.length) fail_('Playlist kosong.');
+    const current = Number(row.track_index) || 0;
+    // Perintah otomatis dari lagu yang sudah tidak aktif diabaikan (mencegah loncat dua kali)
+    if (body.from !== undefined && Number(body.from) !== current) return {};
+
+    let index = Number(body.index);
+    if (body.next === true) index = current + 1;
+    if (body.prev === true) index = current - 1;
+    if (body.next === true && index >= tracks.length) {
+      if (body.loop !== true) {
+        return { is_playing: false, current_time: 0, updated_at: Date.now(), intro_queue: '', intro_start: 0 };
+      }
+      index = 0;
+    }
+    if (body.prev === true && index < 0) index = 0;
+    if (!Number.isInteger(index) || index < 0 || index >= tracks.length) fail_('Nomor lagu tidak valid.');
+
+    return Object.assign({
+      track_index: index,
+      is_playing: body.play !== false,
+      current_time: 0,
+      updated_at: Date.now(),
+      intro_queue: '',
+      intro_start: 0
+    }, trackMedia_(tracks[index]));
+  });
+}
+
+/** Daftar lagu lengkap (dengan link) untuk host pemilik room. */
+function actionRoomPlaylist_(user, body) {
+  const row = ownedStudio_(user, normalizeCode_(body.room_code));
+  if (row.kind !== 'music') fail_('Room ini bukan room musik.');
+  return { ok: true, tracks: parseTracks_(row.playlist), track_index: Number(row.track_index) || 0 };
+}
+
+/**
+ * Host menambah / menghapus / mengubah / mengurutkan lagu saat room sedang berjalan.
+ * Lagu yang sedang diputar tetap berjalan tanpa putus selama link-nya tidak berubah.
+ */
+function actionRoomPlaylistSave_(user, body) {
+  const tracks = cleanTracks_(body.tracks);
+  if (!tracks.length) fail_('Playlist minimal berisi 1 lagu.');
+  return mutateStudio_(user, normalizeCode_(body.room_code), row => {
+    if (row.kind !== 'music') fail_('Room ini bukan room musik.');
+    const old = parseTracks_(row.playlist);
+    const oldIndex = Number(row.track_index) || 0;
+    const playing = old[oldIndex];
+    let index = playing ? tracks.findIndex(t => t.id === playing.id) : -1;
+    const changes = { playlist: JSON.stringify(tracks) };
+
+    if (index === -1) {
+      // Lagu yang sedang diputar dihapus: lanjut ke lagu yang menggantikan posisinya
+      index = Math.min(oldIndex, tracks.length - 1);
+      Object.assign(changes, trackMedia_(tracks[index]), { current_time: 0, updated_at: Date.now(), intro_queue: '', intro_start: 0 });
+    } else if (tracks[index].url !== playing.url) {
+      Object.assign(changes, trackMedia_(tracks[index]), { current_time: 0, updated_at: Date.now() });
+    } else {
+      // Hanya judul / cover yang berubah: tampilan diperbarui, pemutaran tidak diganggu
+      const media = trackMedia_(tracks[index]);
+      changes.movie_title = media.movie_title;
+      changes.cover = media.cover;
+    }
+    changes.track_index = index;
+    return changes;
+  });
 }
 
 function actionCloseRoom_(user, body) {
@@ -990,6 +1259,7 @@ function actionHostRooms_(user) {
       room_name: String(s.room_name),
       movie_title: String(s.movie_title),
       poster: String(s.poster || ''),
+      kind: String(s.kind || 'movie'),
       status: s.status === 'active' ? 'active' : 'closed',
       is_public: isTrue_(s.is_public),
       locked: isTrue_(s.locked),
@@ -1203,10 +1473,10 @@ function actionCatalogSave_(user, body) {
 
   return withLock_(() => {
     const t = table_(SHEET_NAMES.CATALOG);
-    // Slider banner beranda: maksimal 3 film
+    // Slider banner beranda: maksimal LIMITS.HERO_MAX film
     if (changes.featured === true) {
       const others = t.rows.filter(r => r.id && String(r.id) !== id && isTrue_(r.featured)).length;
-      if (others >= 3) fail_('Slider banner penuh (maksimal 3 film). Matikan slider pada film lain dulu.');
+      if (others >= LIMITS.HERO_MAX) fail_('Slider banner penuh (maksimal ' + LIMITS.HERO_MAX + ' film). Matikan slider pada film lain dulu.');
     }
     if (id) {
       const row = t.rows.filter(r => String(r.id) === id)[0];
@@ -1304,11 +1574,16 @@ function actionStickerDelete_(user, body) {
 // =========================================================================
 // 13. INTRO FILM (3 jenis, diatur per host) & MULAI FILM
 // =========================================================================
+const INTRO_SCOPES = ['movie', 'music', 'all'];
+
 function introView_cfg_(type, row) {
-  const def = INTRO_TYPES[type];
+  const builtin = hasKey_(INTRO_TYPES, type);
+  const scope = row && INTRO_SCOPES.indexOf(String(row.scope)) !== -1 ? String(row.scope) : (builtin ? 'movie' : 'all');
   return {
     type,
-    label: def.label,
+    label: builtin ? INTRO_TYPES[type].label : String((row && row.label) || 'Intro kustom'),
+    custom: !builtin,
+    scope,
     url: row ? String(row.url || '') : '',
     duration: row ? Number(row.duration) || 0 : 0,
     fixed_duration: false,
@@ -1316,22 +1591,28 @@ function introView_cfg_(type, row) {
   };
 }
 
+function customIntroRows_(rows) {
+  return rows.filter(r => r.type && !hasKey_(INTRO_TYPES, String(r.type)));
+}
+
 function actionIntros_(user) {
   requireHostRole_(user);
   const rows = table_(SHEET_NAMES.INTROS).rows.filter(r => r.host_id === user.id);
-  return {
-    ok: true,
-    intros: INTRO_ORDER.map(type => introView_cfg_(type, rows.filter(r => r.type === type)[0]))
-  };
+  const builtin = INTRO_ORDER.map(type => introView_cfg_(type, rows.filter(r => r.type === type)[0]));
+  const custom = customIntroRows_(rows).map(r => introView_cfg_(String(r.type), r));
+  return { ok: true, intros: builtin.concat(custom) };
 }
 
+/** Menyimpan intro bawaan (wait/rating/atmos) atau intro kustom (type kosong = buat baru). */
 function actionSaveIntro_(user, body) {
   requireHostRole_(user);
   const type = String(body.type || '');
-  const def = INTRO_TYPES[type];
-  if (!def || !hasKey_(INTRO_TYPES, type)) fail_('Jenis intro tidak dikenal.');
+  const builtin = hasKey_(INTRO_TYPES, type);
+  const isNew = type === '' || type === 'new';
+  if (!builtin && !isNew && !/^X[A-Z0-9]{6}$/.test(type)) fail_('Jenis intro tidak dikenal.');
 
   const url = cleanUrl_(body.url, 'Link intro', { relative: true });
+  if (!builtin && !url) fail_('Link intro wajib diisi.');
   let duration = 0;
   if (url) {
     duration = Number(body.duration);
@@ -1339,34 +1620,65 @@ function actionSaveIntro_(user, body) {
       fail_('Durasi intro harus bilangan bulat 1-600 detik.');
     }
   }
+  const label = String(body.label || '').trim().slice(0, 40);
+  if (!builtin && !label) fail_('Nama intro wajib diisi.');
+  const scopeInput = String(body.scope || '');
   const enabled = body.enabled !== false;
 
   return withLock_(() => {
     const t = table_(SHEET_NAMES.INTROS);
-    const row = t.rows.filter(r => r.host_id === user.id && r.type === type)[0];
+    const mine = t.rows.filter(r => r.host_id === user.id);
+    let id = type;
+    let row = mine.filter(r => r.type === type)[0];
+    if (isNew) {
+      if (customIntroRows_(mine).length >= LIMITS.INTRO_CUSTOM_MAX) {
+        fail_('Maksimal ' + LIMITS.INTRO_CUSTOM_MAX + ' intro kustom.');
+      }
+      id = 'X' + Utilities.getUuid().replace(/-/g, '').slice(0, 6).toUpperCase();
+      row = undefined;
+    } else if (!builtin && !row) {
+      fail_('Intro tidak ditemukan.');
+    }
+
     const data = { url, duration: url ? duration : '', enabled, updated_at: Date.now() };
+    if (!builtin) data.label = label;
+    if (INTRO_SCOPES.indexOf(scopeInput) !== -1) data.scope = scopeInput;
     if (row) t.update(row, data);
-    else t.append(Object.assign({ intro_id: 'INT-' + Utilities.getUuid().slice(0, 8).toUpperCase(), host_id: user.id, type }, data));
-    return { ok: true, intro: introView_cfg_(type, Object.assign({}, row || {}, data)) };
+    else t.append(Object.assign({ intro_id: 'INT-' + Utilities.getUuid().slice(0, 8).toUpperCase(), host_id: user.id, type: id }, data));
+    return { ok: true, intro: introView_cfg_(id, Object.assign({}, row || {}, data)) };
+  });
+}
+
+function actionDeleteIntro_(user, body) {
+  requireHostRole_(user);
+  const type = String(body.type || '');
+  if (hasKey_(INTRO_TYPES, type) || !/^X[A-Z0-9]{6}$/.test(type)) fail_('Hanya intro kustom yang bisa dihapus.');
+  return withLock_(() => {
+    const t = table_(SHEET_NAMES.INTROS);
+    const row = t.rows.filter(r => r.host_id === user.id && r.type === type)[0];
+    if (!row) fail_('Intro tidak ditemukan.');
+    t.sheet.deleteRow(row._row);
+    return { ok: true };
   });
 }
 
 /** Menyusun antrean intro dari jenis yang dicentang host. Jenis yang belum diatur dilewati. */
 function buildIntroQueue_(hostId, types) {
   const rows = table_(SHEET_NAMES.INTROS).rows.filter(r => r.host_id === hostId);
+  const order = INTRO_ORDER.concat(customIntroRows_(rows).map(r => String(r.type)));
   const queue = [];
   const skipped = [];
-  INTRO_ORDER.forEach(type => {
+  order.forEach(type => {
     if (types.indexOf(type) === -1) return;
-    const def = INTRO_TYPES[type];
     const row = rows.filter(r => r.type === type)[0];
+    const label = introView_cfg_(type, row).label;
     const duration = Math.min(600, Math.max(0, Number(row && row.duration) || 0));
     const url = row ? String(row.url || '') : '';
     if (!url || !duration) {
-      skipped.push(def.label);
+      skipped.push(label);
       return;
     }
-    queue.push({ type, label: def.label, url, video_type: detectType_(url), duration });
+    queue.push({ type, label, url, video_type: detectType_(url), duration });
   });
   return { queue, skipped };
 }
@@ -1382,9 +1694,9 @@ function actionStartFilm_(user, body) {
   const built = buildIntroQueue_(user.id, types);
   const total = built.queue.reduce((sum, seg) => sum + seg.duration, 0) * 1000;
 
-  const result = mutateStudio_(user, normalizeCode_(body.room_code), () => {
+  const result = mutateStudio_(user, normalizeCode_(body.room_code), row => {
     const start = Date.now() + countdown;
-    return {
+    const changes = {
       is_playing: true,
       current_time: 0,
       intro_queue: built.queue.length ? JSON.stringify(built.queue) : '',
@@ -1392,6 +1704,15 @@ function actionStartFilm_(user, body) {
       // Film mulai tepat saat intro selesai
       updated_at: start + total
     };
+    // Room musik: boleh memulai dari lagu tertentu (mis. lagu pertama)
+    if (row.kind === 'music' && body.track_index !== undefined) {
+      const tracks = parseTracks_(row.playlist);
+      const index = Number(body.track_index);
+      if (Number.isInteger(index) && tracks[index]) {
+        Object.assign(changes, trackMedia_(tracks[index]), { track_index: index });
+      }
+    }
+    return changes;
   });
   result.skipped = built.skipped;
   return result;
@@ -1451,7 +1772,14 @@ function doPost(e) {
       sticker_save: actionStickerSave_,
       sticker_delete: actionStickerDelete_,
       intros: actionIntros_,
-      save_intro: actionSaveIntro_
+      save_intro: actionSaveIntro_,
+      delete_intro: actionDeleteIntro_,
+      playlist_list: actionPlaylistList_,
+      playlist_save: actionPlaylistSave_,
+      playlist_delete: actionPlaylistDelete_,
+      room_track: actionRoomTrack_,
+      room_playlist: actionRoomPlaylist_,
+      room_playlist_save: actionRoomPlaylistSave_
     };
 
     const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);

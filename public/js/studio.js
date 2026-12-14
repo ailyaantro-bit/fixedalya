@@ -1,7 +1,10 @@
 // Ruang nonton: polling server, menyamakan pemutar, dan kontrol khusus host.
 import { api } from './api.js';
 import { fillMovieSelect } from './catalog.js';
-import { chatCursor, clearChatView, receiveChats, startChat, stopChat } from './chat.js';
+import { chatCursor, clearChatView, receiveChats, stageNotice, startChat, stopChat, switchTab } from './chat.js';
+import { alertDialog, confirmAction } from './modal.js';
+import { initPlaylist, renderPlaylist, resetPlaylist } from './playlist.js';
+import { trackCover } from './tracks.js';
 import { renderMembers, resetMembers } from './members.js';
 import { createPlayer } from './player.js';
 import { createSubtitles } from './subtitles.js';
@@ -42,6 +45,11 @@ export function initStudio(options) {
   $('btnCloseRoom').addEventListener('click', closeRoom);
   $('btnHostSheet').addEventListener('click', () => toggleHostSheet());
   $('btnCloseHostSheet').addEventListener('click', () => toggleHostSheet(false));
+  $('btnPrevTrack').addEventListener('click', () => changeTrack({ prev: true }));
+  $('btnNextTrack').addEventListener('click', () => changeTrack({ next: true, loop: prefs.loop }));
+  $('btnLoop').addEventListener('click', toggleLoop);
+  $('btnYtCaptions').addEventListener('click', toggleYtCaptions);
+  initPlaylist({ selectTrack: index => changeTrack({ index }), saveTracks });
 
   $('btnPlay').addEventListener('click', togglePlay);
   $('btnStartFilm').addEventListener('click', () => startFilm(0));
@@ -94,8 +102,10 @@ export function enterStudio(studio, user) {
     user, isHost, studio,
     members: [], lastSeek: 0, pending: 0, queue: Promise.resolve(),
     polling: false, pollAgain: false, pollTimer: null, scrubbing: false,
-    introSeek: 0, subtitleUrl: null, chatCleared: null, preloaded: false
+    introSeek: 0, subtitleUrl: null, chatCleared: null, preloaded: false,
+    known: null, absent: new Map(), bufferNotice: {}, bufferingSince: 0, ownBufferNotice: 0, advancing: false, trackIndex: -1
   };
+  resetPlaylist();
   document.body.classList.add('in-studio');
   toggleHostSheet(false);
   // Subtitle diatur host saja; penonton selalu melihatnya dengan pengaturan standar
@@ -113,6 +123,7 @@ export function enterStudio(studio, user) {
   resetMembers();
   startChat({ code: studio.room_code, hostId: studio.host_id, userId: user.id, isHost, onSent: poll });
 
+  player.setCaptions(prefs.ytcc);
   if (isHost) {
     fillMovieSelect($('mediaSelect'));
     updateMediaInputs();
@@ -138,6 +149,9 @@ export function leaveStudio({ notify = true, message = '' } = {}) {
   player.unload();
   introPlayer.unload();
   subs.clear();
+  resetPlaylist();
+  $('musicCover').hidden = true;
+  $('studioView').classList.remove('is-music');
   updateSubtitleControls();
   $('introMount').hidden = true;
   $('introBadge').hidden = true;
@@ -146,7 +160,7 @@ export function leaveStudio({ notify = true, message = '' } = {}) {
   $('studioView').hidden = true;
   document.body.classList.remove('in-studio');
   toggleHostSheet(false);
-  if (message) toast(message, 'error');
+  if (message) alertDialog(message, { title: 'Kamu keluar dari room', type: 'warning' });
   onExit(user);
 }
 
@@ -180,6 +194,7 @@ async function poll() {
     }
     applyStudio(data.studio);
     session.members = data.members;
+    trackPresence(session, data.members);
     receiveChats(data.chats);
     setBadge('● Terhubung');
   } catch (err) {
@@ -204,11 +219,14 @@ function applyStudio(studio) {
   if (room.pending || studio.rev < room.studio.rev) return;
   room.studio = studio;
   $('studioName').textContent = studio.room_name;
-  $('studioMovie').textContent = `🎬 ${studio.movie_title} • Host: ${studio.host_name}`;
+  const music = studio.kind === 'music';
+  $('studioMovie').textContent = `${music ? '🎵' : '🎬'} ${studio.movie_title} • Host: ${studio.host_name}`;
   if (player.load(studio.video_url, studio.video_type)) {
     room.lastSeek = 0;
     room.preloaded = false;
+    room.advancing = false;
   }
+  applyKind(studio);
 
   // Host mengosongkan percakapan (dari dashboard): kosongkan juga tampilan chat di sini
   const cleared = studio.chat_cleared || 0;
@@ -226,6 +244,114 @@ function applyStudio(studio) {
     subs.setDelay(0);
     applySubtitle(subtitleUrl);
   }
+}
+
+/** Menyesuaikan tampilan untuk room musik / film (cover album, tombol lagu, panel playlist). */
+function applyKind(studio) {
+  const music = studio.kind === 'music';
+  const view = $('studioView');
+  view.classList.toggle('is-music', music);
+  $('tabPlaylist').hidden = !music;
+  if (!music && !$('panePlaylist').hidden) switchTab('chat');
+  for (const id of ['btnPrevTrack', 'btnNextTrack', 'btnLoop']) $(id).hidden = !(music && room.isHost);
+  $('btnLoop').setAttribute('aria-pressed', String(prefs.loop));
+  $('btnLoop').classList.toggle('btn-primary', prefs.loop);
+  $('mediaForm').hidden = music;
+  $('subtitleForm').hidden = music;
+  $('btnStartFilm').textContent = music ? '▶ Mulai Playlist' : '🎬 Mulai Film';
+  $('introTitle').textContent = music ? '🎞 Intro saat playlist dimulai' : '🎞 Intro saat film dimulai';
+
+  // Sampul album hanya untuk lagu audio; lagu YouTube / video tampil di pemutar
+  const track = music ? studio.playlist?.[studio.track_index] : null;
+  const showCover = Boolean(track) && track.kind === 'audio';
+  $('musicCover').hidden = !showCover;
+  if (showCover) {
+    $('musicTitle').textContent = track.title;
+    $('musicArtist').textContent = track.artist || '';
+    $('musicAlbum').textContent = track.album || '';
+    const art = trackCover(track) || studio.cover || studio.poster;
+    const img = $('musicArt');
+    img.hidden = !art;
+    $('musicArtFallback').hidden = Boolean(art);
+    if (art && img.getAttribute('src') !== art) {
+      img.onerror = () => { img.hidden = true; $('musicArtFallback').hidden = false; };
+      img.src = art;
+    }
+  }
+  $('btnYtCaptions').hidden = studio.video_type !== 'youtube';
+  $('btnYtCaptions').setAttribute('aria-pressed', String(prefs.ytcc));
+  $('btnYtCaptions').classList.toggle('btn-primary', prefs.ytcc);
+}
+
+/** Pemberitahuan di atas video saat penonton masuk, keluar, atau buffering. */
+function trackPresence(session, members) {
+  const now = Date.now();
+  const online = new Map(members.map(m => [m.user_id, m]));
+  if (session.known) {
+    for (const member of members) {
+      if (member.user_id === session.user.id) continue;
+      const before = session.known.get(member.user_id);
+      if (!before) stageNotice(`🟢 ${member.name} bergabung`, 'join');
+      else if (member.playback?.state === 'buffering' && before.playback?.state !== 'buffering'
+        && now - (session.bufferNotice[member.user_id] || 0) > 15000) {
+        session.bufferNotice[member.user_id] = now;
+        stageNotice(`⏳ ${member.name} sedang buffering`, 'buffer');
+      }
+    }
+    // Dianggap keluar bila hilang di dua polling berturut-turut (menghindari kedip koneksi)
+    for (const [id, member] of [...session.known]) {
+      if (online.has(id)) { session.absent.delete(id); continue; }
+      const misses = (session.absent.get(id) || 0) + 1;
+      session.absent.set(id, misses);
+      if (misses >= 2) {
+        session.known.delete(id);
+        session.absent.delete(id);
+        if (id !== session.user.id) stageNotice(`⚪ ${member.name} keluar`, 'leave');
+      }
+    }
+  }
+  session.known ||= new Map();
+  for (const member of members) session.known.set(member.user_id, member);
+}
+
+/* ---------- Playlist (room musik) ---------- */
+async function changeTrack(params) {
+  const session = room;
+  if (!session?.isHost || session.studio.kind !== 'music' || blockedByIntro()) return;
+  try {
+    await session.queue;
+    const data = await api('room_track', { room_code: session.studio.room_code, ...params });
+    if (room !== session) return;
+    session.lastSeek = 0;
+    applyStudio(data.studio);
+    if (params.next && !data.studio.is_playing) toast('Playlist selesai. Pilih lagu atau aktifkan 🔁 untuk mengulang.');
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    if (room === session) setTimeout(() => { session.advancing = false; }, 2500);
+  }
+}
+
+async function saveTracks(tracks) {
+  const session = room;
+  const data = await api('room_playlist_save', { room_code: session.studio.room_code, tracks });
+  if (room === session) applyStudio(data.studio);
+  return data.studio;
+}
+
+function toggleLoop() {
+  prefs.loop = !prefs.loop;
+  store.set(PREF_KEY, prefs);
+  applyKind(room.studio);
+  toast(prefs.loop ? 'Playlist akan diulang dari awal setelah lagu terakhir.' : 'Playlist berhenti setelah lagu terakhir.');
+}
+
+function toggleYtCaptions() {
+  prefs.ytcc = !prefs.ytcc;
+  player.setCaptions(prefs.ytcc);
+  store.set(PREF_KEY, prefs);
+  applyKind(room.studio);
+  toast(prefs.ytcc ? 'Teks bawaan YouTube dinyalakan.' : 'Teks bawaan YouTube dimatikan.');
 }
 
 /* ---------- Subtitle ---------- */
@@ -340,18 +466,23 @@ async function loadIntroConfig(session) {
   try {
     const { intros } = await api('intros');
     if (room !== session) return;
+    const kind = session.studio.kind === 'music' ? 'music' : 'movie';
+    const usable = intros.filter(i => i.scope === 'all' || i.scope === kind);
     let ready = 0;
-    document.querySelectorAll('[data-intro]').forEach(input => {
-      const config = intros.find(i => i.type === input.dataset.intro);
-      const configured = Boolean(config?.url);
+    $('introChecks').replaceChildren(...usable.map(config => {
+      const configured = Boolean(config.url);
+      const input = el('input', { type: 'checkbox', 'data-intro': config.type });
       input.disabled = !configured;
       input.checked = configured && config.enabled;
-      input.parentElement.title = configured ? '' : 'Belum diatur. Atur link di Dashboard › Intro.';
       if (configured) ready++;
-    });
+      return el('label', { class: 'check intro-check', title: configured ? '' : 'Belum diatur. Atur link di Dashboard › Intro.' },
+        input, ` ${config.label}${config.duration ? ` (${config.duration} dtk)` : ''}`);
+    }));
+    const dashLink = el('a', { href: '?page=dashboard&tab=intros', target: '_blank', rel: 'noopener', text: 'Atur di Dashboard ›' });
     hint.replaceChildren(
-      ready === 3 ? 'Dipakai saat Anda menekan Mulai Film atau Putar dari awal. ' : 'Intro yang belum diatur tidak bisa dicentang. ',
-      el('a', { href: '?page=dashboard&tab=intros', target: '_blank', rel: 'noopener', text: 'Atur di Dashboard ›' }));
+      !usable.length ? `Belum ada intro untuk room ${kind === 'music' ? 'musik' : 'film'}. `
+        : ready === usable.length ? 'Dipakai saat Anda menekan tombol Mulai atau Putar dari awal. ' : 'Intro yang belum diatur tidak bisa dicentang. ',
+      dashLink);
   } catch (err) {
     hint.textContent = `Intro tidak tersedia: ${err.message}`;
   }
@@ -361,13 +492,16 @@ async function loadIntroConfig(session) {
 async function startFilm(countdown = 0) {
   const session = room;
   if (!session?.isHost || blockedByIntro()) return;
-  if (currentTarget() > 5 && !confirm('Film sudah berjalan. Mulai ulang dari awal?')) return;
+  if (currentTarget() > 5 && !await confirmAction(
+    session.studio.kind === 'music' ? 'Lagu sudah berjalan. Mulai ulang dari awal?' : 'Film sudah berjalan. Mulai ulang dari awal?',
+    { title: 'Mulai ulang?', confirmLabel: 'Ya, mulai ulang' })) return;
 
   const button = $('btnStartFilm');
   button.disabled = true;
   try {
     await session.queue; // tunggu perintah kontrol sebelumnya selesai
-    const data = await api('start_film', { room_code: session.studio.room_code, intros: selectedIntros(), countdown });
+    const data = await api('start_film', { room_code: session.studio.room_code, intros: selectedIntros(), countdown,
+      ...(session.studio.kind === 'music' ? { track_index: session.studio.track_index } : {}) });
     if (room !== session) return;
     session.lastSeek = 0;
     applyStudio(data.studio);
@@ -448,12 +582,32 @@ function tick() {
 
   const preloading = updateBuffer({ studio, state, duration, left, intro });
 
+  // Pemberitahuan bila video sendiri buffering cukup lama
+  if (!intro && studio.is_playing && left <= 0 && state === 'buffering') {
+    room.bufferingSince ||= Date.now();
+    if (Date.now() - room.bufferingSince > 1500 && Date.now() - room.ownBufferNotice > 20000) {
+      room.ownBufferNotice = Date.now();
+      stageNotice('⏳ Videomu sedang buffering…', 'buffer');
+    }
+  } else room.bufferingSince = 0;
+
+  if (studio.kind === 'music') {
+    // Host: lagu selesai -> otomatis lanjut ke lagu berikutnya
+    if (room.isHost && studio.is_playing && !intro && !room.pending && !room.advancing && duration > 0 && target >= duration - 0.2) {
+      room.advancing = true;
+      changeTrack({ next: true, loop: prefs.loop, from: studio.track_index });
+    }
+    if (!$('panePlaylist').hidden) {
+      renderPlaylist(studio, { isHost: room.isHost, progress: { position: target, duration, playing: studio.is_playing } });
+    }
+  }
+
   let message = '';
   if (intro) {
     if (introState === 'error') message = 'Video intro tidak bisa diputar. Film mulai otomatis setelah intro selesai.';
   } else if (state === 'error') message = 'Video tidak bisa diputar. Periksa link atau format videonya.';
   else if (state === 'loading' && !preloading) message = 'Memuat video…';
-  else if (!studio.is_playing) message = target < 1 ? 'Menunggu host memulai film…' : '⏸ Dijeda oleh host';
+  else if (!studio.is_playing) message = target < 1 ? (studio.kind === 'music' ? 'Menunggu host memutar playlist…' : 'Menunggu host memulai film…') : '⏸ Dijeda oleh host';
   $('stageMessage').hidden = !message || preloading || (room.isHost && state === 'paused');
   $('stageMessage').textContent = message;
 
@@ -507,7 +661,8 @@ function updateBuffer({ studio, state, duration, left, intro }) {
   overlay.hidden = !show;
   if (show) {
     const loadingMeta = !player.ready();
-    $('preloadTitle').textContent = loadingMeta ? 'Menyiapkan film…' : (percent >= 100 ? 'Film siap ✅' : 'Memuat film agar tidak buffering…');
+    const noun = studio.kind === 'music' ? 'lagu' : 'film';
+    $('preloadTitle').textContent = loadingMeta ? `Menyiapkan ${noun}…` : (percent >= 100 ? `${noun[0].toUpperCase()}${noun.slice(1)} siap ✅` : `Memuat ${noun} agar tidak buffering…`);
     $('preloadFill').style.width = `${loadingMeta ? 3 : percent}%`;
     overlay.querySelector('.preload-bar').setAttribute('aria-valuenow', String(Math.round(percent)));
     const detail = [`${Math.round(percent)}%`, `${formatSpan(buf.ahead)} termuat`];
@@ -628,7 +783,7 @@ async function changeMedia(event) {
 }
 
 async function kick(member) {
-  if (!confirm(`Keluarkan ${member.name} dari room?`)) return;
+  if (!await confirmAction(`Keluarkan ${member.name} dari room?`, { title: 'Keluarkan penonton?', confirmLabel: 'Keluarkan' })) return;
   try {
     await api('kick', { room_code: room.studio.room_code, user_id: member.user_id });
     poll();
@@ -638,7 +793,7 @@ async function kick(member) {
 }
 
 async function closeRoom() {
-  if (!confirm('Akhiri room ini untuk semua penonton?')) return;
+  if (!await confirmAction('Akhiri room ini untuk semua penonton?', { title: 'Akhiri room?', confirmLabel: 'Akhiri room' })) return;
   const session = room;
   try {
     await api('close_room', { room_code: session.studio.room_code });
@@ -649,7 +804,7 @@ async function closeRoom() {
 }
 
 /* ---------- Pengaturan tampilan lokal (berlaku di perangkat sendiri saja) ---------- */
-const prefs = { volume: 1, aspect: 'fit', zoom: 125, subs: true, subSize: 'm', ...store.get(PREF_KEY) };
+const prefs = { volume: 1, aspect: 'fit', zoom: 125, subs: true, subSize: 'm', ytcc: false, loop: false, ...store.get(PREF_KEY) };
 
 function setMuted(muted) {
   player.setMuted(muted);
